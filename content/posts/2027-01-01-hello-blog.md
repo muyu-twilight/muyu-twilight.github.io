@@ -1,8 +1,8 @@
 ---
 title: "欢迎来到暮余的个人博客"
 date: "2027-01-01"
-category: "随笔"
-tags: ["开发日记"]
+category: "开发日记"
+tags: ["博客"]
 summary: "这是博客的第一篇文章，记录这个小站的诞生，也顺便介绍一下这里会写些什么。"
 cover: "/uploads/2027/01/8eaf14e6514a7821.jpg"
 pinned: true
