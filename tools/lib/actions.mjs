@@ -1,10 +1,10 @@
 import { existsSync } from "node:fs";
 import { readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { absoluteUrl, loadSiteConfig, readAbout, writeAbout } from "./config.mjs";
+import { absoluteUrl, loadFriendsConfig, loadSiteConfig, readAbout, writeAbout } from "./config.mjs";
 import { AppError } from "./errors.mjs";
 import { getRepoInfo, pushCurrentHead, stageCommitAndPush } from "./git.mjs";
-import { ROOT } from "./paths.mjs";
+import { FRIENDS_FILE, ROOT } from "./paths.mjs";
 import {
   assertValidSlug,
   draftExists,
@@ -66,17 +66,19 @@ function attachSlug(error, slug, extra = {}) {
 }
 
 export async function getAdminState() {
-  const [entries, about, site, repo] = await Promise.all([
+  const [entries, about, site, repo, friends] = await Promise.all([
     listEntries(),
     readAbout(),
     loadSiteConfig(),
-    getRepoInfo()
+    getRepoInfo(),
+    loadFriendsConfig()
   ]);
   return {
     site,
     about: { content: about },
     entries,
-    repo
+    repo,
+    friends
   };
 }
 
@@ -278,6 +280,164 @@ export async function publishAbout(input = {}) {
   } catch (error) {
     throw error;
   }
+}
+
+function isHttpUrl(value) {
+  try {
+    const parsed = new URL(value);
+    return parsed.protocol === "http:" || parsed.protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
+function normalizeFriendInput(input = {}) {
+  const name = String(input.name ?? "").trim();
+  if (!name) throw new AppError("请填写友链名称");
+  if (name.length > 60) throw new AppError("友链名称最多 60 个字符");
+  if (/[\r\n]/.test(name)) throw new AppError("友链名称不能换行");
+
+  const url = String(input.url ?? "").trim();
+  if (!url) throw new AppError("请填写友链地址");
+  if (url.length > 300) throw new AppError("友链地址最多 300 个字符");
+  if (!isHttpUrl(url)) throw new AppError("友链地址需要以 http:// 或 https:// 开头");
+
+  const avatar = String(input.avatar ?? "").trim();
+  if (avatar.length > 300) throw new AppError("头像地址最多 300 个字符");
+  const localAvatar = (avatar.startsWith("/assets/") || avatar.startsWith("/uploads/")) && !avatar.includes("..");
+  if (avatar && !isHttpUrl(avatar) && !localAvatar) {
+    throw new AppError("头像地址需要以 http:// 或 https:// 开头，或填写站内 /assets/、/uploads/ 路径");
+  }
+
+  const description = String(input.description ?? "").trim();
+  if (!description) throw new AppError("请填写友链简介");
+  if (description.length > 200) throw new AppError("友链简介最多 200 个字符");
+  if (/[\r\n]/.test(description)) throw new AppError("友链简介不能换行");
+
+  return { name, url, avatar, description };
+}
+
+async function writeFriendsConfig(config) {
+  const content = `${JSON.stringify({ repository: config.repository, friends: config.friends }, null, 2)}\n`;
+  await writeFile(FRIENDS_FILE, content, "utf8");
+}
+
+export async function saveFriend(input = {}) {
+  const fields = normalizeFriendInput(input);
+  const config = await loadFriendsConfig();
+  const friends = config.friends.map((friend) => ({ ...friend }));
+
+  const rawIndex = input.originalIndex ?? input.index;
+  let editingIndex = null;
+  if (rawIndex !== undefined && rawIndex !== null && rawIndex !== "") {
+    editingIndex = Number(rawIndex);
+    if (!Number.isInteger(editingIndex) || editingIndex < 0 || editingIndex >= friends.length) {
+      throw new AppError("找不到要编辑的友链", { status: 404 });
+    }
+  }
+
+  const duplicateIndex = friends.findIndex(
+    (friend, index) => index !== editingIndex && friend.url.toLowerCase() === fields.url.toLowerCase()
+  );
+  if (duplicateIndex !== -1) {
+    throw new AppError("这个站点地址已经在友链列表中了", { status: 409 });
+  }
+
+  let previousRaw = null;
+  try {
+    previousRaw = await readFile(FRIENDS_FILE, "utf8");
+  } catch {
+    previousRaw = null;
+  }
+
+  const nextFriends = [...friends];
+  if (editingIndex === null) nextFriends.push(fields);
+  else nextFriends[editingIndex] = fields;
+  const nextConfig = { repository: config.repository, friends: nextFriends };
+
+  let build;
+  try {
+    await writeFriendsConfig(nextConfig);
+    build = await buildSite();
+  } catch (error) {
+    await rollbackFile(FRIENDS_FILE, previousRaw);
+    throw await wrapBuildError(error);
+  }
+
+  const gitMessage = editingIndex === null ? `添加友链：${fields.name}` : `更新友链：${fields.name}`;
+  let git;
+  try {
+    git = await stageCommitAndPush({
+      paths: ["content/friends.json", "docs"],
+      forcePaths: referencedUploadPaths(build),
+      message: gitMessage
+    });
+  } catch (error) {
+    throw error;
+  }
+
+  const verb = editingIndex === null ? "友链已添加" : "友链已更新";
+  const message = git.committed ? `${verb}并推送到 GitHub。` : "内容没有变化，未产生新的提交。";
+  return {
+    ok: true,
+    friends: nextFriends,
+    committed: git.committed,
+    pushed: git.pushed,
+    commit: git.commit,
+    message,
+    detail: git.output,
+    warnings: build.warnings
+  };
+}
+
+export async function deleteFriend(input = {}) {
+  const index = Number(input.index);
+  const config = await loadFriendsConfig();
+  const friends = config.friends.map((friend) => ({ ...friend }));
+  if (!Number.isInteger(index) || index < 0 || index >= friends.length) {
+    throw new AppError("找不到要删除的友链", { status: 404 });
+  }
+  const [removed] = friends.splice(index, 1);
+
+  let previousRaw = null;
+  try {
+    previousRaw = await readFile(FRIENDS_FILE, "utf8");
+  } catch {
+    previousRaw = null;
+  }
+
+  const nextConfig = { repository: config.repository, friends };
+  let build;
+  try {
+    await writeFriendsConfig(nextConfig);
+    build = await buildSite();
+  } catch (error) {
+    await rollbackFile(FRIENDS_FILE, previousRaw);
+    throw await wrapBuildError(error);
+  }
+
+  let git;
+  try {
+    git = await stageCommitAndPush({
+      paths: ["content/friends.json", "docs"],
+      forcePaths: referencedUploadPaths(build),
+      message: `删除友链：${removed.name}`
+    });
+  } catch (error) {
+    throw error;
+  }
+
+  const message = git.committed ? `已删除友链「${removed.name}」并推送到 GitHub。` : "内容没有变化，未产生新的提交。";
+  return {
+    ok: true,
+    friends,
+    removed,
+    committed: git.committed,
+    pushed: git.pushed,
+    commit: git.commit,
+    message,
+    detail: git.output
+  };
 }
 
 export async function pushCurrent() {

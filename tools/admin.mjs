@@ -1,9 +1,19 @@
 import crypto from "node:crypto";
+import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import http from "node:http";
 import path from "node:path";
-import { getAdminState, deleteEntry, publishAbout, publishPost, pushCurrent, saveDraft } from "./lib/actions.mjs";
+import {
+  getAdminState,
+  deleteEntry,
+  deleteFriend,
+  publishAbout,
+  publishPost,
+  pushCurrent,
+  saveDraft,
+  saveFriend
+} from "./lib/actions.mjs";
 import { loadSiteConfig } from "./lib/config.mjs";
 import { AppError } from "./lib/errors.mjs";
 import { normalizePostInput } from "./lib/post.mjs";
@@ -32,7 +42,8 @@ const STATIC_ROUTES = new Map([
   ["/admin.css", path.join(ADMIN_DIR, "admin.css")],
   ["/admin.js", path.join(ADMIN_DIR, "admin.js")],
   ["/assets/site.css", path.join(ASSETS_DIR, "site.css")],
-  ["/assets/site.js", path.join(ASSETS_DIR, "site.js")]
+  ["/assets/site.js", path.join(ASSETS_DIR, "site.js")],
+  ["/assets/friends.js", path.join(ASSETS_DIR, "friends.js")]
 ]);
 
 function parsePort() {
@@ -45,6 +56,7 @@ function parsePort() {
 }
 
 const PORT = parsePort();
+const OPEN_BROWSER = process.argv.includes("--open");
 let mutationQueue = Promise.resolve();
 
 function runMutation(task) {
@@ -301,6 +313,16 @@ async function handleApiPost(req, res, pathname) {
       sendJson(res, 200, result);
       return;
     }
+    case "/api/friend": {
+      const result = await runMutation(() => saveFriend(body));
+      sendJson(res, 200, result);
+      return;
+    }
+    case "/api/friend/delete": {
+      const result = await runMutation(() => deleteFriend(body));
+      sendJson(res, 200, result);
+      return;
+    }
     case "/api/push": {
       const result = await runMutation(() => pushCurrent());
       sendJson(res, 200, { ok: true, ...result });
@@ -372,9 +394,34 @@ server.on("error", (error) => {
   process.exitCode = 1;
 });
 
+function openBrowser(url) {
+  try {
+    let command;
+    let args;
+    if (process.platform === "win32") {
+      command = "cmd";
+      args = ["/c", "start", "", url];
+    } else if (process.platform === "darwin") {
+      command = "open";
+      args = [url];
+    } else {
+      command = "xdg-open";
+      args = [url];
+    }
+    const child = spawn(command, args, { detached: true, stdio: "ignore", windowsHide: true });
+    child.on("error", () => console.warn(`无法自动打开浏览器，请手动访问：${url}`));
+    child.unref();
+  } catch {
+    console.warn(`无法自动打开浏览器，请手动访问：${url}`);
+  }
+}
+
 server.listen(PORT, "127.0.0.1", () => {
   console.log(`暮余的个人博客 · 本地写作台已启动：http://127.0.0.1:${PORT}`);
   console.log("仅本机可访问，按 Ctrl+C 停止。");
+  if (OPEN_BROWSER) {
+    openBrowser(`http://127.0.0.1:${PORT}/`);
+  }
   if (!existsSync(STATIC_ROUTES.get("/"))) {
     console.warn("警告：没有找到 tools/admin/index.html");
   }

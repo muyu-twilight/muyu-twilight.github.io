@@ -547,6 +547,73 @@ textarea {
   text-align: center;
 }
 
+/* 友链管理 */
+.friends-admin-list-head {
+  margin: 1.35rem 0 0.45rem;
+}
+
+.friends-admin-list-head .section-note {
+  margin-bottom: 0;
+}
+
+.friend-admin-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem 1rem;
+  padding: 0.75rem 0.85rem;
+  background: var(--surface-soft);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+}
+
+.friend-admin-main {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  gap: 0.75rem;
+  min-width: 0;
+}
+
+.friend-admin-avatar {
+  flex: none;
+  width: 42px;
+  height: 42px;
+  object-fit: cover;
+  background: var(--code-bg, #f0eee9);
+  border: 1px solid var(--border);
+  border-radius: 11px;
+}
+
+.friend-admin-avatar.fallback {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--accent);
+  background: var(--accent-soft);
+  font-weight: 700;
+}
+
+.friend-admin-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.friend-admin-name {
+  font-weight: 600;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.friend-admin-meta {
+  margin-top: 0.1rem;
+  color: var(--muted);
+  font-size: 0.78rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
 /* 预览弹层 */
 .modal {
   position: fixed;

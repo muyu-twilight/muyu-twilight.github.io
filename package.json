@@ -6,6 +6,7 @@
   "description": "暮余的个人博客：零依赖静态博客生成器与本地写作台",
   "scripts": {
     "admin": "node tools/admin.mjs",
+    "admin:open": "node tools/admin.mjs --open",
     "build": "node tools/build.mjs"
   },
   "engines": {

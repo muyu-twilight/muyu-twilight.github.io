@@ -23,6 +23,7 @@
   <nav class="tabs" role="tablist" aria-label="写作台功能">
     <button type="button" class="tab active" role="tab" aria-selected="true" data-tab="write">写文章</button>
     <button type="button" class="tab" role="tab" aria-selected="false" data-tab="manage">文章管理</button>
+    <button type="button" class="tab" role="tab" aria-selected="false" data-tab="friends">友链管理</button>
     <button type="button" class="tab" role="tab" aria-selected="false" data-tab="about">关于页</button>
   </nav>
 
@@ -129,6 +130,59 @@
           <div id="post-list" class="manage-list"></div>
         </div>
       </div>
+    </section>
+
+    <section id="tab-friends" class="tab-panel" role="tabpanel" hidden>
+      <div class="panel-heading">
+        <div>
+          <p class="eyebrow">Friends</p>
+          <h1>友链管理</h1>
+        </div>
+        <button type="button" id="new-friend-btn" class="btn ghost">新建友链</button>
+      </div>
+
+      <div class="card form-card">
+        <div class="section-title">
+          <h2 id="friend-form-heading">添加友链</h2>
+        </div>
+        <p class="section-note">添加、编辑或删除友链后，会自动重新生成友链页面并推送到 GitHub。</p>
+        <form id="friend-form" class="friend-admin-form" novalidate>
+          <div class="form-row two">
+            <label class="field">
+              <span class="field-label">名称 <em>*</em></span>
+              <input id="friend-name" type="text" maxlength="60" placeholder="站点名称" autocomplete="off">
+            </label>
+            <label class="field">
+              <span class="field-label">地址 <em>*</em></span>
+              <input id="friend-url" type="text" maxlength="300" placeholder="https://..." autocomplete="off" spellcheck="false">
+            </label>
+          </div>
+          <div class="form-row two">
+            <label class="field">
+              <span class="field-label">头像（可选）</span>
+              <input id="friend-avatar" type="text" maxlength="300" placeholder="https://... 或 /assets/..." autocomplete="off" spellcheck="false">
+            </label>
+            <label class="field">
+              <span class="field-label">简介 <em>*</em></span>
+              <input id="friend-description" type="text" maxlength="200" placeholder="一句话介绍" autocomplete="off">
+            </label>
+          </div>
+          <div class="form-actions">
+            <button type="submit" id="publish-friend-btn" class="btn primary">添加并推送</button>
+            <button type="button" id="cancel-friend-edit-btn" class="btn ghost" hidden>取消编辑</button>
+            <span class="form-hint">保存后会更新 content/friends.json、重新生成 docs/ 并提交推送。</span>
+          </div>
+        </form>
+      </div>
+
+      <div class="friends-admin-list-head">
+        <div class="section-title">
+          <h2>已收录友链</h2>
+          <span id="friend-admin-count" class="count">0 位</span>
+        </div>
+        <p class="section-note">这里负责收录站点；访客在友链页提交的申请会进入 GitHub Issues，确认后在这里添加即可。</p>
+      </div>
+      <div id="friend-admin-list" class="manage-list"></div>
     </section>
 
     <section id="tab-about" class="tab-panel" role="tabpanel" hidden>

@@ -817,6 +817,10 @@ export async function buildSite() {
     for (const ref of extractUploadRefs(about)) uploadRefs.add(ref);
     const avatarRef = safeSiteImage(site.avatar);
     if (avatarRef.startsWith("/uploads/")) uploadRefs.add(avatarRef);
+    for (const friend of friendsConfig.friends) {
+      const friendAvatar = safeFriendAvatar(friend.avatar);
+      if (friendAvatar.startsWith("/uploads/")) uploadRefs.add(friendAvatar);
+    }
 
     for (const ref of uploadRefs) {
       const source = path.join(CONTENT_DIR, ref.slice(1));

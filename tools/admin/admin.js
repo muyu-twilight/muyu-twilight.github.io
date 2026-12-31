@@ -6,6 +6,7 @@ const els = {
   panels: {
     write: $("tab-write"),
     manage: $("tab-manage"),
+    friends: $("tab-friends"),
     about: $("tab-about")
   },
   writeHeading: $("write-heading"),
@@ -32,6 +33,17 @@ const els = {
   draftList: $("draft-list"),
   postCount: $("post-count"),
   postList: $("post-list"),
+  newFriendBtn: $("new-friend-btn"),
+  friendForm: $("friend-form"),
+  friendFormHeading: $("friend-form-heading"),
+  friendName: $("friend-name"),
+  friendUrl: $("friend-url"),
+  friendAvatar: $("friend-avatar"),
+  friendDescription: $("friend-description"),
+  publishFriendBtn: $("publish-friend-btn"),
+  cancelFriendEditBtn: $("cancel-friend-edit-btn"),
+  friendAdminCount: $("friend-admin-count"),
+  friendAdminList: $("friend-admin-list"),
   aboutContent: $("about-content"),
   previewAboutBtn: $("preview-about-btn"),
   publishAboutBtn: $("publish-about-btn"),
@@ -53,7 +65,8 @@ const state = {
   current: { mode: "new", originalSlug: null },
   busy: false,
   tab: "write",
-  noticeTimer: null
+  noticeTimer: null,
+  friendEditingIndex: null
 };
 
 const ALLOWED_IMAGE_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"];
@@ -63,6 +76,28 @@ function escapeHtml(value) {
   return String(value ?? "").replace(/[&<>"']/g, (char) => {
     return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[char];
   });
+}
+
+function isHttpUrl(value) {
+  try {
+    const parsed = new URL(value);
+    return parsed.protocol === "http:" || parsed.protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
+function safeExternalUrl(value) {
+  const url = String(value ?? "").trim();
+  return isHttpUrl(url) && !/[\u0000-\u001f\u007f\s]/.test(url) ? url : "";
+}
+
+function safeFriendAvatarUrl(value) {
+  const url = String(value ?? "").trim();
+  if (!url) return "";
+  if (isHttpUrl(url) && !/[\u0000-\u001f\u007f\s]/.test(url)) return url;
+  if ((url.startsWith("/assets/") || url.startsWith("/uploads/")) && !url.includes("..")) return url;
+  return "";
 }
 
 function todayLocal() {
@@ -297,11 +332,48 @@ function renderManage(entries) {
     : '<p class="manage-empty">草稿箱是空的。写文章时点“保存草稿”会保存在这里，只存在本机。</p>';
 }
 
+function renderFriendAdminItem(friend, index) {
+  const avatar = safeFriendAvatarUrl(friend.avatar);
+  const initial = Array.from(String(friend.name || "友"))[0] || "友";
+  const url = safeExternalUrl(friend.url);
+  const meta = [friend.url || "", friend.description || ""]
+    .filter(Boolean)
+    .map(escapeHtml)
+    .join(" · ");
+  return `<article class="friend-admin-item">
+  <div class="friend-admin-main">
+    ${
+      avatar
+        ? `<img class="friend-admin-avatar" src="${escapeHtml(avatar)}" alt="">`
+        : `<span class="friend-admin-avatar fallback" aria-hidden="true">${escapeHtml(initial)}</span>`
+    }
+    <div class="friend-admin-text">
+      <div class="friend-admin-name">${escapeHtml(friend.name)}</div>
+      <div class="friend-admin-meta">${meta}</div>
+    </div>
+  </div>
+  <div class="manage-actions">
+    ${url ? `<a class="btn ghost small" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">打开</a>` : ""}
+    <button type="button" class="btn ghost small" data-friend-action="edit" data-index="${index}">编辑</button>
+    <button type="button" class="btn danger small" data-friend-action="delete" data-index="${index}">删除</button>
+  </div>
+</article>`;
+}
+
+function renderFriendAdminList(friendsConfig) {
+  const friends = friendsConfig && Array.isArray(friendsConfig.friends) ? friendsConfig.friends : [];
+  els.friendAdminCount.textContent = `${friends.length} 位`;
+  els.friendAdminList.innerHTML = friends.length
+    ? friends.map(renderFriendAdminItem).join("\n")
+    : '<p class="manage-empty">还没有收录友链，填写上面的表单添加第一个吧。</p>';
+}
+
 async function refreshState(options = {}) {
   const data = await apiJson("/api/state");
   state.data = data;
   renderRepoInfo(data.repo);
   renderManage(data.entries);
+  renderFriendAdminList(data.friends);
   if (options.fillAbout) {
     els.aboutContent.value = (data.about && data.about.content) || "";
   }
@@ -391,7 +463,7 @@ function switchTab(name) {
   for (const [key, panel] of Object.entries(els.panels)) {
     panel.hidden = key !== name;
   }
-  if (name === "manage") {
+  if (name === "manage" || name === "friends") {
     if (!state.busy) safeRefresh();
   }
 }
@@ -588,6 +660,122 @@ async function handleDelete(kind, slug) {
   }
 }
 
+function resetFriendForm() {
+  state.friendEditingIndex = null;
+  els.friendForm.reset();
+  applyFriendFormMode();
+}
+
+function applyFriendFormMode() {
+  const editing = Number.isInteger(state.friendEditingIndex);
+  els.friendFormHeading.textContent = editing ? "编辑友链" : "添加友链";
+  els.publishFriendBtn.textContent = editing ? "保存修改并推送" : "添加并推送";
+  els.cancelFriendEditBtn.hidden = !editing;
+}
+
+function collectFriendPayload() {
+  return {
+    name: els.friendName.value.trim(),
+    url: els.friendUrl.value.trim(),
+    avatar: els.friendAvatar.value.trim(),
+    description: els.friendDescription.value.trim(),
+    originalIndex: state.friendEditingIndex
+  };
+}
+
+function loadFriend(index) {
+  if (!state.data) return;
+  const friends = state.data.friends && Array.isArray(state.data.friends.friends) ? state.data.friends.friends : [];
+  const friend = friends[index];
+  if (!friend) {
+    showNotice({ title: "找不到友链", message: "它可能已经被删除，请刷新列表后再试。", type: "error" });
+    quietRefresh();
+    return;
+  }
+
+  state.friendEditingIndex = index;
+  els.friendName.value = friend.name || "";
+  els.friendUrl.value = friend.url || "";
+  els.friendAvatar.value = friend.avatar || "";
+  els.friendDescription.value = friend.description || "";
+  applyFriendFormMode();
+  switchTab("friends");
+  els.friendForm.scrollIntoView({ behavior: "smooth", block: "start" });
+  els.friendName.focus({ preventScroll: true });
+}
+
+function handleNewFriend() {
+  if (state.busy) return;
+  const hasContent = [els.friendName.value, els.friendUrl.value, els.friendAvatar.value, els.friendDescription.value].some(
+    (value) => value.trim()
+  );
+  if (hasContent && !window.confirm("新建友链会清空当前表单，未保存的修改会丢失。确定继续吗？")) return;
+  resetFriendForm();
+  els.friendName.focus();
+}
+
+async function handleFriendSubmit(event) {
+  event.preventDefault();
+  if (state.busy) return;
+  const payload = collectFriendPayload();
+  const editing = Number.isInteger(state.friendEditingIndex);
+  const message = editing
+    ? "将保存友链修改、重新生成友链页面并推送到 GitHub，确定吗？"
+    : "将添加友链、重新生成友链页面并推送到 GitHub，确定吗？";
+  if (!window.confirm(message)) return;
+
+  setBusy(true, editing ? "正在保存友链并推送到 GitHub…" : "正在添加友链并推送到 GitHub…");
+  try {
+    const result = await apiJson("/api/friend", payload);
+    resetFriendForm();
+    showNotice({
+      title: editing ? "友链已更新" : "友链已添加",
+      message: `${result.message}${result.commit ? `（提交 ${result.commit}）` : ""}`,
+      type: "success"
+    });
+    await safeRefresh();
+  } catch (error) {
+    const data = (error && error.data) || {};
+    if (data.stage === "git-add" || data.stage === "git-commit" || data.stage === "push" || data.committed === true) {
+      resetFriendForm();
+    }
+    showError(error);
+    await quietRefresh();
+  } finally {
+    setBusy(false);
+  }
+}
+
+async function handleDeleteFriend(index) {
+  if (state.busy || !state.data) return;
+  const friends = state.data.friends && Array.isArray(state.data.friends.friends) ? state.data.friends.friends : [];
+  const friend = friends[index];
+  if (!friend) {
+    showNotice({ title: "找不到友链", message: "它可能已经被删除，请刷新列表后再试。", type: "error" });
+    quietRefresh();
+    return;
+  }
+  const message = `确定删除友链「${friend.name}」吗？\n\n这会重新生成友链页面并自动 commit + push，操作不可撤销。`;
+  if (!window.confirm(message)) return;
+
+  setBusy(true, "正在删除友链并推送到 GitHub…");
+  try {
+    const result = await apiJson("/api/friend/delete", { index });
+    resetFriendForm();
+    showNotice({ title: "友链已删除", message: result.message, type: "success" });
+    await safeRefresh();
+  } catch (error) {
+    const data = (error && error.data) || {};
+    if (data.stage === "git-add" || data.stage === "git-commit" || data.stage === "push" || data.committed === true) {
+      resetFriendForm();
+    }
+    showError(error);
+    await quietRefresh();
+  } finally {
+    setBusy(false);
+  }
+}
+
 async function handlePreviewAbout() {
   if (state.busy) return;
   try {
@@ -657,6 +845,26 @@ function bindEvents() {
     if (!state.busy) safeRefresh();
   });
 
+  els.newFriendBtn.addEventListener("click", handleNewFriend);
+  els.friendForm.addEventListener("submit", handleFriendSubmit);
+  els.friendForm.addEventListener("keydown", (event) => {
+    if (event.key === "Enter" && event.target instanceof HTMLInputElement) {
+      event.preventDefault();
+    }
+  });
+  els.cancelFriendEditBtn.addEventListener("click", () => {
+    if (state.busy) return;
+    resetFriendForm();
+    els.friendName.focus();
+  });
+  els.friendAdminList.addEventListener("click", (event) => {
+    const button = event.target.closest("button[data-friend-action]");
+    if (!button) return;
+    const index = Number(button.dataset.index);
+    if (button.dataset.friendAction === "edit") loadFriend(index);
+    else if (button.dataset.friendAction === "delete") handleDeleteFriend(index);
+  });
+
   els.draftList.addEventListener("click", (event) => {
     const button = event.target.closest("button[data-action]");
     if (!button) return;
@@ -688,6 +896,7 @@ function bindEvents() {
 
 async function init() {
   resetPostForm();
+  resetFriendForm();
   bindEvents();
   try {
     await refreshState({ fillAbout: true });
