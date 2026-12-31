@@ -3,7 +3,6 @@
   if (!page) return;
 
   const repository = page.dataset.repository || "";
-  const siteName = page.dataset.siteName || "本站";
   const panel = document.getElementById("friend-apply");
   const toggleButton = document.getElementById("friend-apply-toggle");
   const form = document.getElementById("friend-apply-form");
@@ -12,7 +11,6 @@
   const urlInput = document.getElementById("friend-url");
   const avatarInput = document.getElementById("friend-avatar");
   const descriptionInput = document.getElementById("friend-description");
-  const confirmInput = document.getElementById("friend-confirm");
   const copyRequestButton = document.getElementById("friend-copy-btn");
 
   if (!panel || !toggleButton || !form || !messageEl) return;
@@ -82,8 +80,7 @@
       name: nameInput ? nameInput.value.trim() : "",
       url: urlInput ? urlInput.value.trim() : "",
       avatar: avatarInput ? avatarInput.value.trim() : "",
-      description: descriptionInput ? descriptionInput.value.trim() : "",
-      confirmed: Boolean(confirmInput && confirmInput.checked)
+      description: descriptionInput ? descriptionInput.value.trim() : ""
     };
   }
 
@@ -96,7 +93,7 @@
     }
   }
 
-  function validate(data, requireConfirm) {
+  function validate(data) {
     if (!data.name) return { field: nameInput, message: "请先填写站点名称" };
     if (!data.url) return { field: urlInput, message: "请填写站点地址" };
     if (!isHttpUrl(data.url)) return { field: urlInput, message: "站点地址需要以 http:// 或 https:// 开头" };
@@ -104,9 +101,6 @@
       return { field: avatarInput, message: "头像地址需要以 http:// 或 https:// 开头，或留空" };
     }
     if (!data.description) return { field: descriptionInput, message: "请先填写站点简介" };
-    if (requireConfirm && !data.confirmed) {
-      return { field: confirmInput, message: `请先确认已将「${siteName}」加入本站友链` };
-    }
     return null;
   }
 
@@ -117,16 +111,14 @@
       `- 站点名称：${data.name}`,
       `- 站点地址：${data.url}`,
       `- 头像地址：${data.avatar || "未填写"}`,
-      `- 站点简介：${data.description}`,
-      "",
-      `我已将「${siteName}」加入本站友链。`
+      `- 站点简介：${data.description}`
     ].join("\n");
   }
 
   if (copyRequestButton) {
     copyRequestButton.addEventListener("click", async () => {
       const data = collectData();
-      const invalid = validate(data, false);
+      const invalid = validate(data);
       if (invalid) {
         setMessage(invalid.message, "error");
         if (invalid.field) invalid.field.focus();
@@ -145,7 +137,7 @@
     }
 
     const data = collectData();
-    const invalid = validate(data, true);
+    const invalid = validate(data);
     if (invalid) {
       setMessage(invalid.message, "error");
       if (invalid.field) invalid.field.focus();

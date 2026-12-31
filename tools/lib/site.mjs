@@ -477,7 +477,7 @@ function renderFriendsPage(friendsConfig, site) {
   const submitButton = repository
     ? '<button type="submit" class="friend-submit-btn">前往 GitHub 提交申请 <span aria-hidden="true">↗</span></button>'
     : "";
-  const body = `<main id="main" class="container narrow" data-friends-page data-repository="${escapeHtml(repository)}" data-site-name="${escapeHtml(site.title)}">
+  const body = `<main id="main" class="container narrow" data-friends-page data-repository="${escapeHtml(repository)}">
   <header class="page-head friends-head">
     <div>
       <p class="page-kicker">Friends</p>
@@ -491,7 +491,7 @@ function renderFriendsPage(friendsConfig, site) {
     ${renderFriendList(friends)}
   </section>
   <section class="friends-card" aria-labelledby="site-info-title">
-    <div class="friends-card-head"><h2 id="site-info-title">本站信息</h2><p>欢迎先将本站加入友链，点击单项即可复制</p></div>
+    <div class="friends-card-head"><h2 id="site-info-title">本站信息</h2><p>欢迎将本站加入友链，点击单项即可复制</p></div>
     <ul class="site-info-list">
       ${infoRows}
     </ul>
@@ -505,7 +505,6 @@ function renderFriendsPage(friendsConfig, site) {
         <label class="friends-field"><span>头像 <small>（可选）</small></span><input id="friend-avatar" type="url" maxlength="300" placeholder="https://your-site.com/avatar.png" autocomplete="off" spellcheck="false"></label>
         <label class="friends-field"><span>简介 <em class="required">*</em></span><input id="friend-description" type="text" maxlength="200" placeholder="一句话介绍你的站点" autocomplete="off"></label>
       </div>
-      <label class="friend-confirm"><input id="friend-confirm" type="checkbox"><span>我已先将「${escapeHtml(site.title)}」加入本站友链</span></label>
       <p id="friend-form-message" class="friend-form-message" role="status" aria-live="polite"></p>
       <div class="friends-form-actions">
         <button type="button" id="friend-copy-btn" class="friend-copyall-btn">仅复制申请文本</button>

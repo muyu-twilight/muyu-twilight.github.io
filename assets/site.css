@@ -1128,25 +1128,6 @@ a.friend-card:hover {
   box-shadow: 0 0 0 3px var(--accent-soft);
 }
 
-.friend-confirm {
-  display: flex;
-  align-items: flex-start;
-  gap: 0.5rem;
-  margin: 1rem 0 0.2rem;
-  color: var(--muted);
-  font-size: 0.84rem;
-  line-height: 1.65;
-  cursor: pointer;
-}
-
-.friend-confirm input {
-  flex: none;
-  width: 1rem;
-  height: 1rem;
-  margin-top: 0.28rem;
-  accent-color: var(--accent);
-}
-
 .friend-form-message {
   min-height: 1.5em;
   margin: 0.25rem 0 0.6rem;
