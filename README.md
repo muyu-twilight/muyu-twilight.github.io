@@ -68,7 +68,7 @@ pinned: false
 正文内容（Markdown）。
 ```
 
-站点信息修改 `content/site.json`，关于页修改 `content/about.md`。正文支持常用 Markdown 语法，原始 HTML 会作为普通文字转义显示。
+站点信息修改 `content/site.json`（包括标题、作者、简介、`avatar` 首页头像和 GitHub 地址），关于页修改 `content/about.md`。正文支持常用 Markdown 语法，原始 HTML 会作为普通文字转义显示。
 
 ## 注意事项
 

@@ -7,7 +7,8 @@ const DEFAULT_SITE = {
   subtitle: "",
   description: "",
   url: "",
-  github: ""
+  github: "",
+  avatar: ""
 };
 
 export async function loadSiteConfig() {

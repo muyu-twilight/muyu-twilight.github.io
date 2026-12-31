@@ -228,11 +228,28 @@ function renderPostCards(posts, ctx) {
 
 function renderHome(posts, site, ctx) {
   const heroDesc = site.subtitle || site.description;
+  const avatar = safeCover(site.avatar);
+  const avatarAlt = site.author ? `${site.author}的头像` : `${site.title}的头像`;
+  const heroProfile = avatar
+    ? `<div class="hero-profile">
+      <img class="hero-avatar" src="${escapeHtml(avatar)}" alt="${escapeHtml(avatarAlt)}" width="168" height="168">
+      ${
+        site.github
+          ? `<a class="hero-github" href="${escapeHtml(site.github)}" target="_blank" rel="noopener noreferrer">GitHub <span aria-hidden="true">↗</span></a>`
+          : ""
+      }
+    </div>`
+    : "";
   const body = `<main id="main" class="container">
   <section class="hero">
-    ${site.author ? `<p class="hero-kicker">${escapeHtml(site.author)} · 个人博客</p>` : '<p class="hero-kicker">个人博客</p>'}
-    <h1>${escapeHtml(site.title)}</h1>
-    ${heroDesc ? `<p class="hero-desc">${escapeHtml(heroDesc)}</p>` : ""}
+    <div class="hero-intro">
+      ${heroProfile}
+      <div class="hero-copy">
+        ${site.author ? `<p class="hero-kicker">${escapeHtml(site.author)} · 个人博客</p>` : '<p class="hero-kicker">个人博客</p>'}
+        <h1>${escapeHtml(site.title)}</h1>
+        ${heroDesc ? `<p class="hero-desc">${escapeHtml(heroDesc)}</p>` : ""}
+      </div>
+    </div>
   </section>
   <section class="home-posts" aria-label="文章列表">
     <div class="section-heading"><h2>最新文章</h2><span>${posts.length} 篇</span></div>
@@ -665,6 +682,8 @@ export async function buildSite() {
     }
 
     for (const ref of extractUploadRefs(about)) uploadRefs.add(ref);
+    const avatarRef = safeCover(site.avatar);
+    if (avatarRef.startsWith("/uploads/")) uploadRefs.add(avatarRef);
 
     for (const ref of uploadRefs) {
       const source = path.join(CONTENT_DIR, ref.slice(1));
