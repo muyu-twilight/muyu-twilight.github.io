@@ -1,0 +1,14 @@
+{
+  "name": "muyu-blog",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "暮余的个人博客：零依赖静态博客生成器与本地写作台",
+  "scripts": {
+    "admin": "node tools/admin.mjs",
+    "build": "node tools/build.mjs"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

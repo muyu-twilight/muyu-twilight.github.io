@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>本地写作台 · 暮余的个人博客</title>
+  <link rel="stylesheet" href="/admin.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="topbar-brand">
+        <span class="brand-mark" aria-hidden="true">暮</span>
+        <div>
+          <strong>暮余的个人博客</strong>
+          <span>本地写作台 · 仅本机可访问</span>
+        </div>
+      </div>
+      <div id="repo-info" class="repo-info">正在读取 Git 状态…</div>
+    </div>
+  </header>
+
+  <nav class="tabs" role="tablist" aria-label="写作台功能">
+    <button type="button" class="tab active" role="tab" aria-selected="true" data-tab="write">写文章</button>
+    <button type="button" class="tab" role="tab" aria-selected="false" data-tab="manage">文章管理</button>
+    <button type="button" class="tab" role="tab" aria-selected="false" data-tab="about">关于页</button>
+  </nav>
+
+  <main class="page">
+    <section id="tab-write" class="tab-panel" role="tabpanel">
+      <div class="panel-heading">
+        <div>
+          <p class="eyebrow">Compose</p>
+          <h1 id="write-heading">新建文章</h1>
+        </div>
+        <button type="button" id="new-post-btn" class="btn ghost">新建文章</button>
+      </div>
+
+      <form id="post-form" class="card form-card" novalidate>
+        <div class="form-row two">
+          <label class="field">
+            <span class="field-label">标题 <em>*</em></span>
+            <input id="post-title" type="text" maxlength="120" placeholder="给文章起个标题" autocomplete="off">
+          </label>
+          <label class="field">
+            <span class="field-label">链接别名（slug）</span>
+            <input id="post-slug" type="text" maxlength="80" placeholder="留空自动生成，例如 hello-world" autocomplete="off" spellcheck="false">
+            <span class="help">只可用小写英文、数字和连字符；已有文章不可修改。</span>
+          </label>
+        </div>
+
+        <div class="form-row three">
+          <label class="field">
+            <span class="field-label">发布日期 <em>*</em></span>
+            <input id="post-date" type="date">
+          </label>
+          <label class="field">
+            <span class="field-label">分类</span>
+            <input id="post-category" type="text" maxlength="40" placeholder="例如：随笔、技术" autocomplete="off">
+          </label>
+          <label class="field">
+            <span class="field-label">标签</span>
+            <input id="post-tags" type="text" placeholder="用逗号分隔，例如：Node.js, 博客" autocomplete="off">
+          </label>
+        </div>
+
+        <label class="field">
+          <span class="field-label">摘要</span>
+          <textarea id="post-summary" rows="2" maxlength="600" placeholder="显示在首页文章列表里；不填会自动截取正文开头。"></textarea>
+        </label>
+
+        <div class="form-row cover-row">
+          <label class="field grow">
+            <span class="field-label">封面图地址</span>
+            <input id="post-cover" type="text" placeholder="https://... 或点击右侧上传本地图片" autocomplete="off" spellcheck="false">
+          </label>
+          <button type="button" id="cover-upload-btn" class="btn ghost cover-button">上传封面</button>
+          <input type="file" id="cover-file" accept="image/png,image/jpeg,image/gif,image/webp" hidden>
+        </div>
+
+        <label class="checkbox-line">
+          <input id="post-pinned" type="checkbox">
+          <span>置顶到首页文章列表最前面</span>
+        </label>
+
+        <div class="editor-label-row">
+          <span class="field-label">正文（Markdown） <em>*</em></span>
+          <div class="editor-tools">
+            <button type="button" id="insert-image-btn" class="btn ghost small">上传并插入图片</button>
+            <input type="file" id="content-image-file" accept="image/png,image/jpeg,image/gif,image/webp" hidden>
+          </div>
+        </div>
+        <textarea id="post-content" class="editor-textarea" rows="22" placeholder="在这里用 Markdown 写正文。&#10;&#10;可用语法：## 小标题、**加粗**、*斜体*、- 列表、> 引用、```代码块```、[链接](https://...)、![图片](/uploads/...)"></textarea>
+
+        <div class="form-actions">
+          <button type="button" id="preview-post-btn" class="btn">预览</button>
+          <button type="button" id="save-draft-btn" class="btn">保存草稿</button>
+          <button type="submit" id="publish-post-btn" class="btn primary">发布并推送</button>
+          <span class="form-hint">发布时自动生成页面，并执行 git commit 与 push。</span>
+        </div>
+      </form>
+    </section>
+
+    <section id="tab-manage" class="tab-panel" role="tabpanel" hidden>
+      <div class="panel-heading">
+        <div>
+          <p class="eyebrow">Library</p>
+          <h1>文章管理</h1>
+        </div>
+        <button type="button" id="manage-refresh-btn" class="btn ghost">刷新列表</button>
+      </div>
+
+      <div class="card manage-card">
+        <div class="manage-section">
+          <div class="section-title">
+            <h2>草稿箱</h2>
+            <span id="draft-count" class="count">0 篇</span>
+          </div>
+          <p class="section-note">草稿只保存在本机，不会出现在公开页面，也不会被推送。</p>
+          <div id="draft-list" class="manage-list"></div>
+        </div>
+
+        <div class="manage-section">
+          <div class="section-title">
+            <h2>已发布</h2>
+            <span id="post-count" class="count">0 篇</span>
+          </div>
+          <p class="section-note">删除已发布文章会重新生成站点，并自动提交、推送。</p>
+          <div id="post-list" class="manage-list"></div>
+        </div>
+      </div>
+    </section>
+
+    <section id="tab-about" class="tab-panel" role="tabpanel" hidden>
+      <div class="panel-heading">
+        <div>
+          <p class="eyebrow">About</p>
+          <h1>关于页</h1>
+        </div>
+      </div>
+
+      <div class="card form-card">
+        <div class="editor-label-row">
+          <label class="field-label" for="about-content">关于页内容（Markdown）</label>
+        </div>
+        <textarea id="about-content" class="editor-textarea" rows="22" placeholder="写一点关于你自己的介绍…"></textarea>
+        <div class="form-actions">
+          <button type="button" id="preview-about-btn" class="btn">预览</button>
+          <button type="button" id="publish-about-btn" class="btn primary">保存并推送</button>
+          <span class="form-hint">保存后会重新生成关于页，并自动提交、推送。</span>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div id="preview-modal" class="modal" hidden>
+    <div class="modal-backdrop" data-close-preview></div>
+    <section class="modal-card" role="dialog" aria-modal="true" aria-label="本地预览">
+      <header class="modal-head">
+        <span>本地预览（仅本机可见，不会发布）</span>
+        <button type="button" id="preview-close-btn" class="btn ghost small">关闭预览</button>
+      </header>
+      <iframe id="preview-frame" title="本地预览"></iframe>
+    </section>
+  </div>
+
+  <div id="busy-overlay" class="busy-overlay" hidden>
+    <div class="busy-box">
+      <span class="spinner" aria-hidden="true"></span>
+      <span id="busy-text">正在处理…</span>
+    </div>
+  </div>
+
+  <aside id="notice" class="notice" role="status" aria-live="polite" hidden>
+    <div class="notice-head">
+      <strong id="notice-title"></strong>
+      <button type="button" id="notice-close" class="notice-close" aria-label="关闭提示">×</button>
+    </div>
+    <p id="notice-message"></p>
+    <pre id="notice-detail" hidden></pre>
+    <a id="notice-link" href="#" target="_blank" rel="noopener noreferrer" hidden>打开线上页面</a>
+  </aside>
+
+  <noscript>
+    <div class="noscript">这个本地写作台需要启用 JavaScript，请在浏览器中允许 JavaScript 后刷新页面。</div>
+  </noscript>
+
+  <script src="/admin.js" defer></script>
+</body>
+</html>

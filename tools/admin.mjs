@@ -1,0 +1,371 @@
+import crypto from "node:crypto";
+import { existsSync } from "node:fs";
+import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
+import http from "node:http";
+import path from "node:path";
+import { getAdminState, deleteEntry, publishAbout, publishPost, pushCurrent, saveDraft } from "./lib/actions.mjs";
+import { loadSiteConfig } from "./lib/config.mjs";
+import { AppError } from "./lib/errors.mjs";
+import { normalizePostInput } from "./lib/post.mjs";
+import { ADMIN_DIR, ASSETS_DIR, UPLOADS_DIR } from "./lib/paths.mjs";
+import { renderAboutPreview, renderPostPreview } from "./lib/site.mjs";
+
+const DEFAULT_PORT = 4400;
+const MAX_JSON_BYTES = 4 * 1024 * 1024;
+const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
+const MIME_TYPES = {
+  ".html": "text/html; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".json": "application/json; charset=utf-8",
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".gif": "image/gif",
+  ".webp": "image/webp",
+  ".svg": "image/svg+xml",
+  ".ico": "image/x-icon"
+};
+
+const STATIC_ROUTES = new Map([
+  ["/", path.join(ADMIN_DIR, "index.html")],
+  ["/admin.css", path.join(ADMIN_DIR, "admin.css")],
+  ["/admin.js", path.join(ADMIN_DIR, "admin.js")],
+  ["/assets/site.css", path.join(ASSETS_DIR, "site.css")],
+  ["/assets/site.js", path.join(ASSETS_DIR, "site.js")]
+]);
+
+function parsePort() {
+  const raw = process.env.PORT ?? String(DEFAULT_PORT);
+  const port = Number(raw);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    throw new Error("PORT 必须是 1–65535 之间的整数");
+  }
+  return port;
+}
+
+const PORT = parsePort();
+
+function sendJson(res, status, payload) {
+  const body = JSON.stringify(payload);
+  res.writeHead(status, {
+    "Content-Type": "application/json; charset=utf-8",
+    "Content-Length": Buffer.byteLength(body),
+    "Cache-Control": "no-store",
+    "X-Content-Type-Options": "nosniff"
+  });
+  res.end(body);
+}
+
+function sendText(res, status, text, contentType = "text/plain; charset=utf-8") {
+  res.writeHead(status, {
+    "Content-Type": contentType,
+    "Content-Length": Buffer.byteLength(text),
+    "Cache-Control": "no-store",
+    "X-Content-Type-Options": "nosniff"
+  });
+  res.end(text);
+}
+
+async function sendFile(req, res, filePath) {
+  let info;
+  try {
+    info = await stat(filePath);
+  } catch {
+    sendText(res, 404, "Not Found");
+    return;
+  }
+  if (!info.isFile()) {
+    sendText(res, 404, "Not Found");
+    return;
+  }
+
+  const ext = path.extname(filePath).toLowerCase();
+  const contentType = MIME_TYPES[ext] || "application/octet-stream";
+  const body = await readFile(filePath);
+  res.writeHead(200, {
+    "Content-Type": contentType,
+    "Content-Length": body.length,
+    "Cache-Control": "no-store",
+    "X-Content-Type-Options": "nosniff"
+  });
+  if (req.method === "HEAD") res.end();
+  else res.end(body);
+}
+
+function readBody(req, limit) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let total = 0;
+    let settled = false;
+    req.on("data", (chunk) => {
+      if (settled) return;
+      total += chunk.length;
+      if (total > limit) {
+        settled = true;
+        reject(new AppError("请求内容过大", { status: 413 }));
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on("end", () => {
+      if (settled) return;
+      settled = true;
+      resolve(Buffer.concat(chunks));
+    });
+    req.on("error", (error) => {
+      if (settled) return;
+      settled = true;
+      reject(error);
+    });
+  });
+}
+
+async function readJsonBody(req) {
+  const contentType = String(req.headers["content-type"] || "").toLowerCase();
+  if (!contentType.startsWith("application/json")) {
+    throw new AppError("请求格式必须是 JSON", { status: 415 });
+  }
+  const length = Number(req.headers["content-length"] || 0);
+  if (length > MAX_JSON_BYTES) throw new AppError("请求内容过大", { status: 413 });
+  const buffer = await readBody(req, MAX_JSON_BYTES);
+  if (!buffer.length) return {};
+  try {
+    const parsed = JSON.parse(buffer.toString("utf8"));
+    if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
+      throw new Error("not an object");
+    }
+    return parsed;
+  } catch {
+    throw new AppError("请求 JSON 格式不正确", { status: 400 });
+  }
+}
+
+function isSameOrigin(req) {
+  const origin = req.headers.origin;
+  if (!origin) return true;
+  try {
+    const parsed = new URL(origin);
+    const host = parsed.hostname;
+    const port = parsed.port ? Number(parsed.port) : 80;
+    return parsed.protocol === "http:" && (host === "127.0.0.1" || host === "localhost") && port === PORT;
+  } catch {
+    return false;
+  }
+}
+
+function detectImage(buffer) {
+  if (!buffer || buffer.length < 12) return null;
+  if (
+    buffer[0] === 0x89 &&
+    buffer[1] === 0x50 &&
+    buffer[2] === 0x4e &&
+    buffer[3] === 0x47 &&
+    buffer[4] === 0x0d &&
+    buffer[5] === 0x0a &&
+    buffer[6] === 0x1a &&
+    buffer[7] === 0x0a
+  ) {
+    return "png";
+  }
+  if (buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) return "jpg";
+  const ascii = buffer.subarray(0, 12).toString("ascii");
+  if (ascii.startsWith("GIF87a") || ascii.startsWith("GIF89a")) return "gif";
+  if (ascii.slice(0, 4) === "RIFF" && ascii.slice(8, 12) === "WEBP") return "webp";
+  return null;
+}
+
+async function handleUpload(req, res) {
+  const length = Number(req.headers["content-length"] || 0);
+  if (length > MAX_IMAGE_BYTES) {
+    throw new AppError("图片不能超过 10 MB", { status: 413 });
+  }
+  const buffer = await readBody(req, MAX_IMAGE_BYTES);
+  if (!buffer.length) throw new AppError("没有收到图片内容");
+  if (buffer.length > MAX_IMAGE_BYTES) throw new AppError("图片不能超过 10 MB", { status: 413 });
+
+  const extension = detectImage(buffer);
+  if (!extension) {
+    throw new AppError("目前只支持 PNG、JPG、GIF、WebP 图片");
+  }
+
+  const now = new Date();
+  const year = String(now.getFullYear());
+  const month = String(now.getMonth() + 1).padStart(2, "0");
+  const fileName = `${crypto.randomBytes(8).toString("hex")}.${extension}`;
+  const directory = path.join(UPLOADS_DIR, year, month);
+  await mkdir(directory, { recursive: true });
+  await writeFile(path.join(directory, fileName), buffer);
+
+  let originalName = "";
+  try {
+    originalName = decodeURIComponent(String(req.headers["x-file-name"] || ""));
+  } catch {
+    originalName = "";
+  }
+
+  return {
+    ok: true,
+    url: `/uploads/${year}/${month}/${fileName}`,
+    name: originalName,
+    size: buffer.length,
+    message: "图片已上传到本机。发布文章后才会随文章一起推送到远端。"
+  };
+}
+
+async function handleStatic(req, res, pathname) {
+  if (req.method !== "GET" && req.method !== "HEAD") {
+    sendText(res, 405, "Method Not Allowed");
+    return;
+  }
+
+  if (pathname === "/favicon.ico") {
+    res.writeHead(204, { "Cache-Control": "no-store" });
+    res.end();
+    return;
+  }
+
+  if (STATIC_ROUTES.has(pathname)) {
+    await sendFile(req, res, STATIC_ROUTES.get(pathname));
+    return;
+  }
+
+  if (pathname.startsWith("/uploads/")) {
+    const relative = pathname.slice("/uploads/".length);
+    const resolved = path.resolve(UPLOADS_DIR, relative);
+    const uploadsRoot = path.resolve(UPLOADS_DIR);
+    if (resolved !== uploadsRoot && !resolved.startsWith(`${uploadsRoot}${path.sep}`)) {
+      sendText(res, 403, "Forbidden");
+      return;
+    }
+    await sendFile(req, res, resolved);
+    return;
+  }
+
+  sendText(res, 404, "Not Found");
+}
+
+async function handleApiPost(req, res, pathname) {
+  if (!isSameOrigin(req)) {
+    throw new AppError("只允许来自本机写作页面的请求", { status: 403 });
+  }
+
+  if (pathname === "/api/upload") {
+    const result = await handleUpload(req, res);
+    sendJson(res, 200, result);
+    return;
+  }
+
+  const body = await readJsonBody(req);
+  switch (pathname) {
+    case "/api/preview": {
+      const site = await loadSiteConfig();
+      if (body.type === "about") {
+        const html = renderAboutPreview(String(body.content ?? ""), site);
+        sendJson(res, 200, { ok: true, html });
+        return;
+      }
+      const post = normalizePostInput(body, { requireContent: false });
+      const html = renderPostPreview(post, site);
+      sendJson(res, 200, { ok: true, html });
+      return;
+    }
+    case "/api/draft": {
+      const result = await saveDraft(body);
+      sendJson(res, 200, result);
+      return;
+    }
+    case "/api/publish": {
+      const result = await publishPost(body);
+      sendJson(res, 200, result);
+      return;
+    }
+    case "/api/delete": {
+      const result = await deleteEntry(body);
+      sendJson(res, 200, result);
+      return;
+    }
+    case "/api/about": {
+      const result = await publishAbout(body);
+      sendJson(res, 200, result);
+      return;
+    }
+    case "/api/push": {
+      const result = await pushCurrent();
+      sendJson(res, 200, { ok: true, ...result });
+      return;
+    }
+    default:
+      throw new AppError("接口不存在", { status: 404 });
+  }
+}
+
+async function handleRequest(req, res) {
+  let url;
+  let pathname;
+  try {
+    url = new URL(req.url || "/", `http://127.0.0.1:${PORT}`);
+    pathname = decodeURIComponent(url.pathname);
+  } catch {
+    sendText(res, 400, "Bad Request");
+    return;
+  }
+
+  if (req.method === "GET" && pathname === "/api/state") {
+    sendJson(res, 200, await getAdminState());
+    return;
+  }
+
+  if (req.method === "POST" && pathname.startsWith("/api/")) {
+    await handleApiPost(req, res, pathname);
+    return;
+  }
+
+  if (req.method === "GET" || req.method === "HEAD") {
+    await handleStatic(req, res, pathname);
+    return;
+  }
+
+  sendText(res, 405, "Method Not Allowed");
+}
+
+const server = http.createServer((req, res) => {
+  handleRequest(req, res).catch((error) => {
+    const isAppError = error instanceof AppError;
+    if (!isAppError) console.error(error);
+    if (res.headersSent) {
+      res.end();
+      return;
+    }
+    const status = isAppError ? error.status : 500;
+    const payload = {
+      ...(isAppError ? error.extra || {} : {}),
+      ok: false,
+      error: isAppError ? error.message : "服务器内部错误",
+      detail: isAppError ? error.detail || "" : error instanceof Error ? error.message : String(error),
+      stage: isAppError ? error.stage || "" : "server"
+    };
+    if (isAppError && error.extra && typeof error.extra.committed === "boolean") {
+      payload.committed = error.extra.committed;
+    }
+    sendJson(res, status, payload);
+  });
+});
+
+server.on("error", (error) => {
+  if (error.code === "EADDRINUSE") {
+    console.error(`端口 ${PORT} 已被占用，请设置其他端口后重试，例如：$env:PORT=4500; npm run admin`);
+  } else {
+    console.error("本地写作台启动失败：", error.message);
+  }
+  process.exitCode = 1;
+});
+
+server.listen(PORT, "127.0.0.1", () => {
+  console.log(`暮余的个人博客 · 本地写作台已启动：http://127.0.0.1:${PORT}`);
+  console.log("仅本机可访问，按 Ctrl+C 停止。");
+  if (!existsSync(STATIC_ROUTES.get("/"))) {
+    console.warn("警告：没有找到 tools/admin/index.html");
+  }
+});

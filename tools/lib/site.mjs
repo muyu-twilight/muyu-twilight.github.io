@@ -1,0 +1,580 @@
+import crypto from "node:crypto";
+import { existsSync } from "node:fs";
+import { cp, mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import path from "node:path";
+import { absoluteUrl, loadSiteConfig, readAbout } from "./config.mjs";
+import { escapeHtml, markdownToPlainText, renderMarkdown } from "./markdown.mjs";
+import { listEntries } from "./post.mjs";
+import { ASSETS_DIR, CONTENT_DIR, DOCS_DIR, ROOT } from "./paths.mjs";
+
+const NAV_ITEMS = [
+  { key: "home", label: "首页", href: "/" },
+  { key: "archive", label: "归档", href: "/archive/" },
+  { key: "categories", label: "分类", href: "/categories/" },
+  { key: "tags", label: "标签", href: "/tags/" },
+  { key: "search", label: "搜索", href: "/search/" },
+  { key: "about", label: "关于", href: "/about/" }
+];
+
+function truncate(text, length) {
+  const value = String(text ?? "");
+  const chars = Array.from(value);
+  if (chars.length <= length) return value;
+  return `${chars.slice(0, length).join("")}…`;
+}
+
+function displayDate(date) {
+  return date || "未注明日期";
+}
+
+function postSummary(post) {
+  const summary = String(post.summary ?? "").trim();
+  if (summary) return summary;
+  return truncate(markdownToPlainText(post.content), 140);
+}
+
+function safeCover(raw) {
+  const url = String(raw ?? "").trim();
+  if (!url) return "";
+  if (/^https?:\/\//i.test(url)) return url;
+  if (url.startsWith("/uploads/") && !url.includes("..")) return url;
+  return "";
+}
+
+function safeDirName(term) {
+  let name = String(term)
+    .normalize("NFC")
+    .trim()
+    .replace(/[\\/:*?"<>|\u0000-\u001f]/g, "-")
+    .replace(/\s+/g, "-")
+    .replace(/-+/g, "-")
+    .replace(/^[.\-]+|[.\-]+$/g, "")
+    .slice(0, 60)
+    .replace(/[.\-]+$/g, "");
+  if (!name) name = "term";
+  if (/^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i.test(name)) name = `_${name}`;
+  return name;
+}
+
+function buildTaxonomy(termsMap, section) {
+  const used = new Map();
+  const list = [...termsMap.entries()]
+    .sort((a, b) => a[0].localeCompare(b[0], "zh-Hans-CN"))
+    .map(([name, posts]) => {
+      let dir = safeDirName(name);
+      const key = dir.toLowerCase();
+      if (used.has(key) && used.get(key) !== name) {
+        const hash = crypto.createHash("sha1").update(name).digest("hex").slice(0, 6);
+        dir = `${dir}-${hash}`;
+      }
+      used.set(dir.toLowerCase(), name);
+      const href = `/${section}/${encodeURIComponent(dir)}/`;
+      return { name, dir, href, posts };
+    });
+
+  return {
+    list,
+    byName: new Map(list.map((item) => [item.name, item]))
+  };
+}
+
+function buildTaxonomies(posts) {
+  const categoryMap = new Map();
+  const tagMap = new Map();
+
+  for (const post of posts) {
+    if (post.category) {
+      if (!categoryMap.has(post.category)) categoryMap.set(post.category, []);
+      categoryMap.get(post.category).push(post);
+    }
+    for (const tag of post.tags) {
+      if (!tagMap.has(tag)) tagMap.set(tag, []);
+      tagMap.get(tag).push(post);
+    }
+  }
+
+  return {
+    categories: buildTaxonomy(categoryMap, "categories"),
+    tags: buildTaxonomy(tagMap, "tags")
+  };
+}
+
+function renderNav(active) {
+  return NAV_ITEMS.map(
+    (item) =>
+      `<a href="${item.href}"${item.key === active ? ' class="active" aria-current="page"' : ""}>${item.label}</a>`
+  ).join("");
+}
+
+function layout({ site, title = "", description = "", canonicalPath = "", active = "", body = "", type = "website" }) {
+  const fullTitle = title ? `${title} · ${site.title}` : site.title;
+  const desc = description || site.description || "";
+  const canonical = canonicalPath ? absoluteUrl(site, canonicalPath) : "";
+  const year = new Date().getFullYear();
+  const github = site.github
+    ? `<a href="${escapeHtml(site.github)}" target="_blank" rel="noopener noreferrer">GitHub</a>`
+    : "";
+
+  return `<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>${escapeHtml(fullTitle)}</title>
+  <meta name="description" content="${escapeHtml(desc)}">
+  <meta name="theme-color" content="#f6f4ef" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#17171a" media="(prefers-color-scheme: dark)">
+  <meta property="og:title" content="${escapeHtml(fullTitle)}">
+  <meta property="og:description" content="${escapeHtml(desc)}">
+  <meta property="og:type" content="${escapeHtml(type)}">
+  ${canonical ? `<link rel="canonical" href="${escapeHtml(canonical)}">` : ""}
+  <link rel="stylesheet" href="/assets/site.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">跳到正文</a>
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="/">${escapeHtml(site.title)}</a>
+      <nav class="site-nav" aria-label="主导航">${renderNav(active)}</nav>
+    </div>
+  </header>
+  ${body}
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <span>© ${year} ${escapeHtml(site.author || site.title)}</span>
+      <span class="footer-links">${github}<span>由 Node.js 生成</span></span>
+    </div>
+  </footer>
+</body>
+</html>
+`;
+}
+
+function taxonomyLink(term, taxonomy, ctx, { link = true } = {}) {
+  if (!term) return "";
+  if (!link || !taxonomy) return `<span>${escapeHtml(term)}</span>`;
+  const item = taxonomy.byName.get(term);
+  if (!item) return `<span>${escapeHtml(term)}</span>`;
+  return `<a href="${item.href}">${escapeHtml(term)}</a>`;
+}
+
+function renderArticle(post, ctx, options = {}) {
+  const links = options.links !== false;
+  const cover = safeCover(post.cover);
+  const category = post.category
+    ? `<span class="meta-sep">·</span> ${taxonomyLink(post.category, ctx?.categories, ctx, { link: links })}`
+    : "";
+  const tags = post.tags.length
+    ? `<div class="tags">${post.tags
+        .map((tag) => taxonomyLink(tag, ctx?.tags, ctx, { link: links }))
+        .join("")}</div>`
+    : "";
+
+  return `<article class="post">
+  <header class="post-header">
+    <div class="post-meta">
+      <time datetime="${escapeHtml(post.date)}">${escapeHtml(displayDate(post.date))}</time>
+      ${category}
+      ${post.pinned ? '<span class="pin-badge">置顶</span>' : ""}
+    </div>
+    <h1 class="post-title">${escapeHtml(post.title)}</h1>
+    ${tags}
+  </header>
+  ${
+    cover
+      ? `<figure class="post-cover"><img src="${escapeHtml(cover)}" alt="${escapeHtml(post.title)} 封面"></figure>`
+      : ""
+  }
+  <div class="prose">${renderMarkdown(post.content)}</div>
+</article>`;
+}
+
+function renderPostCards(posts, ctx) {
+  if (!posts.length) {
+    return '<p class="empty">这里还没有文章。</p>';
+  }
+
+  return `<div class="post-list">${posts
+    .map((post) => {
+      const cover = safeCover(post.cover);
+      const href = `/posts/${encodeURIComponent(post.slug)}/`;
+      const category = post.category
+        ? `<span class="meta-sep">·</span> ${taxonomyLink(post.category, ctx.categories, ctx)}`
+        : "";
+      const tags = post.tags.length
+        ? `<div class="tags">${post.tags.map((tag) => taxonomyLink(tag, ctx.tags, ctx)).join("")}</div>`
+        : "";
+      const summary = postSummary(post);
+      return `<article class="post-card${cover ? " has-cover" : ""}">
+  ${
+    cover
+      ? `<a class="post-card-cover" href="${href}" aria-label="${escapeHtml(post.title)}"><img src="${escapeHtml(cover)}" alt="" loading="lazy"></a>`
+      : ""
+  }
+  <div class="post-card-body">
+    <div class="post-meta">
+      <time datetime="${escapeHtml(post.date)}">${escapeHtml(displayDate(post.date))}</time>
+      ${category}
+      ${post.pinned ? '<span class="pin-badge">置顶</span>' : ""}
+    </div>
+    <h2 class="post-card-title"><a href="${href}">${escapeHtml(post.title)}</a></h2>
+    ${summary ? `<p class="post-card-summary">${escapeHtml(summary)}</p>` : ""}
+    ${tags}
+  </div>
+</article>`;
+    })
+    .join("\n")}</div>`;
+}
+
+function renderHome(posts, site, ctx) {
+  const heroDesc = site.subtitle || site.description;
+  const body = `<main id="main" class="container">
+  <section class="hero">
+    ${site.author ? `<p class="hero-kicker">${escapeHtml(site.author)} · 个人博客</p>` : '<p class="hero-kicker">个人博客</p>'}
+    <h1>${escapeHtml(site.title)}</h1>
+    ${heroDesc ? `<p class="hero-desc">${escapeHtml(heroDesc)}</p>` : ""}
+  </section>
+  <section class="home-posts" aria-label="文章列表">
+    <div class="section-heading"><h2>最新文章</h2><span>${posts.length} 篇</span></div>
+    ${renderPostCards(posts, ctx)}
+  </section>
+</main>`;
+  return layout({ site, title: "", description: site.description, canonicalPath: "/", active: "home", body });
+}
+
+function renderPostPage(post, site, ctx) {
+  const body = `<main id="main" class="container narrow">
+  ${renderArticle(post, ctx)}
+  <p class="back-link"><a href="/">← 返回首页</a></p>
+</main>`;
+  return layout({
+    site,
+    title: post.title,
+    description: postSummary(post),
+    canonicalPath: `/posts/${encodeURIComponent(post.slug)}/`,
+    active: "",
+    body,
+    type: "article"
+  });
+}
+
+function renderArchivePage(posts, site) {
+  const groups = new Map();
+  for (const post of posts) {
+    const year = post.date ? post.date.slice(0, 4) : "未注明日期";
+    if (!groups.has(year)) groups.set(year, []);
+    groups.get(year).push(post);
+  }
+  const years = [...groups.keys()].sort((a, b) => b.localeCompare(a));
+
+  const groupedHtml = years
+    .map(
+      (year) => `<section class="archive-year">
+    <h2>${escapeHtml(year)} <span>${groups.get(year).length} 篇</span></h2>
+    <ul class="archive-list">
+      ${groups
+        .get(year)
+        .map((post) => {
+          const category = post.category ? `<span class="archive-category">${escapeHtml(post.category)}</span>` : "";
+          return `<li><time datetime="${escapeHtml(post.date)}">${escapeHtml(post.date ? post.date.slice(5) : "--")}</time><a href="/posts/${encodeURIComponent(post.slug)}/">${escapeHtml(post.title)}</a>${category}</li>`;
+        })
+        .join("\n      ")}
+    </ul>
+  </section>`
+    )
+    .join("\n");
+
+  const body = `<main id="main" class="container narrow">
+  <header class="page-head">
+    <p class="page-kicker">Archive</p>
+    <h1>归档</h1>
+    <p>按年份整理，共 ${posts.length} 篇文章。</p>
+  </header>
+  ${posts.length ? groupedHtml : '<p class="empty">还没有文章。</p>'}
+</main>`;
+  return layout({ site, title: "归档", description: `全部文章按年份归档，共 ${posts.length} 篇。`, canonicalPath: "/archive/", active: "archive", body });
+}
+
+function renderTermListPage(taxonomy, site, options) {
+  const { title, kicker, active, canonicalPath, emptyText } = options;
+  const items = taxonomy.list
+    .map(
+      (item) => `<li>
+      <a href="${item.href}">${escapeHtml(item.name)}</a>
+      <span>${item.posts.length} 篇</span>
+    </li>`
+    )
+    .join("\n");
+  const body = `<main id="main" class="container narrow">
+  <header class="page-head">
+    <p class="page-kicker">${escapeHtml(kicker)}</p>
+    <h1>${escapeHtml(title)}</h1>
+    <p>共 ${taxonomy.list.length} 个${escapeHtml(title)}。</p>
+  </header>
+  ${taxonomy.list.length ? `<ul class="term-list">${items}</ul>` : `<p class="empty">${escapeHtml(emptyText)}</p>`}
+</main>`;
+  return layout({ site, title, description: `${title}列表`, canonicalPath, active, body });
+}
+
+function renderTermPage(item, taxonomy, site, ctx, options) {
+  const { kicker, active, backHref, backLabel } = options;
+  const body = `<main id="main" class="container">
+  <header class="page-head">
+    <p class="page-kicker">${escapeHtml(kicker)}</p>
+    <h1>${escapeHtml(item.name)}</h1>
+    <p>共 ${item.posts.length} 篇文章。</p>
+  </header>
+  ${renderPostCards(item.posts, ctx)}
+  <p class="back-link"><a href="${backHref}">← ${escapeHtml(backLabel)}</a></p>
+</main>`;
+  return layout({
+    site,
+    title: `${kicker}：${item.name}`,
+    description: `${item.name}相关的文章列表，共 ${item.posts.length} 篇。`,
+    canonicalPath: item.href,
+    active,
+    body
+  });
+}
+
+function renderAboutPage(content, site) {
+  const body = `<main id="main" class="container narrow">
+  <article class="post about-page">
+    <header class="post-header">
+      <p class="page-kicker">About</p>
+      <h1 class="post-title">关于</h1>
+    </header>
+    <div class="prose">${renderMarkdown(content)}</div>
+  </article>
+</main>`;
+  return layout({ site, title: "关于", description: `关于 ${site.title}`, canonicalPath: "/about/", active: "about", body });
+}
+
+function renderSearchPage(site) {
+  const body = `<main id="main" class="container narrow" data-search-page data-index="/search-index.json">
+  <header class="page-head">
+    <p class="page-kicker">Search</p>
+    <h1>搜索</h1>
+    <p>输入关键词，查找标题、摘要、分类、标签和正文中的内容。</p>
+  </header>
+  <form id="search-form" class="search-form" role="search">
+    <label class="sr-only" for="search-input">搜索关键词</label>
+    <input id="search-input" name="q" type="search" placeholder="例如：Node、随笔、学习…" autocomplete="off">
+    <button type="submit">搜索</button>
+  </form>
+  <p id="search-status" class="search-status" aria-live="polite"></p>
+  <div id="search-results" class="search-results"></div>
+  <noscript><p class="empty">站内搜索需要启用 JavaScript。</p></noscript>
+</main>`;
+  return layout({
+    site,
+    title: "搜索",
+    description: "搜索站内文章",
+    canonicalPath: "/search/",
+    active: "search",
+    body: `${body}\n<script src="/assets/site.js" defer></script>`
+  });
+}
+
+function render404Page(site, ctx) {
+  const body = `<main id="main" class="container narrow">
+  <section class="error-page">
+    <p class="page-kicker">404</p>
+    <h1>页面不存在</h1>
+    <p>你访问的页面可能已经被移动或删除。</p>
+    <p><a class="text-link" href="/">返回首页</a></p>
+  </section>
+</main>`;
+  return layout({ site, title: "页面不存在", description: "页面不存在", canonicalPath: "", active: "", body });
+}
+
+function buildSearchIndex(posts, ctx) {
+  return {
+    generatedAt: new Date().toISOString(),
+    items: posts.map((post) => ({
+      title: post.title,
+      url: `/posts/${encodeURIComponent(post.slug)}/`,
+      date: post.date,
+      category: post.category,
+      tags: post.tags,
+      summary: postSummary(post),
+      content: markdownToPlainText(post.content)
+    }))
+  };
+}
+
+export function extractUploadRefs(text) {
+  const refs = new Set();
+  const regex = /\/uploads\/[A-Za-z0-9._\-\/]+/g;
+  let match;
+  while ((match = regex.exec(String(text ?? ""))) !== null) {
+    const ref = match[0].replace(/[.,;:]+$/g, "");
+    if (!ref.startsWith("/uploads/") || ref.includes("..")) continue;
+    refs.add(ref);
+  }
+  return [...refs];
+}
+
+async function writeOut(staging, relativePath, content) {
+  const target = path.join(staging, relativePath);
+  await mkdir(path.dirname(target), { recursive: true });
+  await writeFile(target, content, "utf8");
+}
+
+export async function buildSite() {
+  const site = await loadSiteConfig();
+  const about = await readAbout();
+  const { posts } = await listEntries();
+  const ctx = { ...buildTaxonomies(posts), posts };
+
+  const staging = path.join(ROOT, `.docs-staging-${process.pid}-${Date.now()}`);
+  const backup = path.join(ROOT, `.docs-backup-${process.pid}-${Date.now()}`);
+  const warnings = [];
+  const uploadRefs = new Set();
+
+  await rm(staging, { recursive: true, force: true });
+  await mkdir(staging, { recursive: true });
+  await writeFile(path.join(staging, ".nojekyll"), "", "utf8");
+
+  try {
+    await cp(ASSETS_DIR, path.join(staging, "assets"), { recursive: true });
+
+    await writeOut(staging, "index.html", renderHome(posts, site, ctx));
+    await writeOut(staging, "archive/index.html", renderArchivePage(posts, site));
+    await writeOut(
+      staging,
+      "categories/index.html",
+      renderTermListPage(ctx.categories, site, {
+        title: "分类",
+        kicker: "Categories",
+        active: "categories",
+        canonicalPath: "/categories/",
+        emptyText: "还没有分类。"
+      })
+    );
+    await writeOut(
+      staging,
+      "tags/index.html",
+      renderTermListPage(ctx.tags, site, {
+        title: "标签",
+        kicker: "Tags",
+        active: "tags",
+        canonicalPath: "/tags/",
+        emptyText: "还没有标签。"
+      })
+    );
+    await writeOut(staging, "search/index.html", renderSearchPage(site));
+    await writeOut(staging, "about/index.html", renderAboutPage(about, site));
+    await writeOut(staging, "404.html", render404Page(site, ctx));
+    await writeOut(staging, "search-index.json", JSON.stringify(buildSearchIndex(posts, ctx)));
+
+    for (const post of posts) {
+      await writeOut(staging, `posts/${post.slug}/index.html`, renderPostPage(post, site, ctx));
+      for (const ref of extractUploadRefs(post.content)) uploadRefs.add(ref);
+      const coverRef = safeCover(post.cover);
+      if (coverRef.startsWith("/uploads/")) uploadRefs.add(coverRef);
+    }
+
+    for (const category of ctx.categories.list) {
+      const html = renderTermPage(category, ctx.categories, site, ctx, {
+        kicker: "分类",
+        active: "categories",
+        backHref: "/categories/",
+        backLabel: "全部分类"
+      });
+      await writeOut(staging, `categories/${category.dir}/index.html`, html);
+    }
+
+    for (const tag of ctx.tags.list) {
+      const html = renderTermPage(tag, ctx.tags, site, ctx, {
+        kicker: "标签",
+        active: "tags",
+        backHref: "/tags/",
+        backLabel: "全部标签"
+      });
+      await writeOut(staging, `tags/${tag.dir}/index.html`, html);
+    }
+
+    for (const ref of extractUploadRefs(about)) uploadRefs.add(ref);
+
+    for (const ref of uploadRefs) {
+      const source = path.join(CONTENT_DIR, ref.slice(1));
+      try {
+        const info = await stat(source);
+        if (!info.isFile()) {
+          warnings.push(`引用的图片不存在：${ref}`);
+          continue;
+        }
+        const target = path.join(staging, ref.slice(1));
+        await mkdir(path.dirname(target), { recursive: true });
+        await writeFile(target, await readFile(source));
+      } catch {
+        warnings.push(`引用的图片不存在：${ref}`);
+      }
+    }
+
+    let movedOld = false;
+    let movedNew = false;
+    try {
+      if (existsSync(DOCS_DIR)) {
+        await rename(DOCS_DIR, backup);
+        movedOld = true;
+      }
+      await rename(staging, DOCS_DIR);
+      movedNew = true;
+    } catch (error) {
+      if (!movedNew && movedOld && existsSync(backup)) {
+        await rm(DOCS_DIR, { recursive: true, force: true }).catch(() => {});
+        await rename(backup, DOCS_DIR).catch(() => {});
+      }
+      await rm(staging, { recursive: true, force: true }).catch(() => {});
+      throw error;
+    }
+    if (movedOld) await rm(backup, { recursive: true, force: true }).catch(() => {});
+
+    return {
+      posts: posts.length,
+      categories: ctx.categories.list.length,
+      tags: ctx.tags.list.length,
+      uploadRefs: [...uploadRefs],
+      warnings
+    };
+  } catch (error) {
+    await rm(staging, { recursive: true, force: true }).catch(() => {});
+    await rm(backup, { recursive: true, force: true }).catch(() => {});
+    throw error;
+  }
+}
+
+function previewShell(site, contentHtml) {
+  return `<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>预览 · ${escapeHtml(site.title)}</title>
+  <link rel="stylesheet" href="/assets/site.css">
+</head>
+<body class="preview-mode">
+  <main class="container narrow">
+    ${contentHtml}
+  </main>
+</body>
+</html>`;
+}
+
+export function renderPostPreview(post, site) {
+  return previewShell(site, renderArticle(post, null, { links: false }));
+}
+
+export function renderAboutPreview(content, site) {
+  const article = `<article class="post about-page">
+  <header class="post-header">
+    <p class="page-kicker">About</p>
+    <h1 class="post-title">关于</h1>
+  </header>
+  <div class="prose">${renderMarkdown(content)}</div>
+</article>`;
+  return previewShell(site, article);
+}
