@@ -45,6 +45,16 @@ function parsePort() {
 }
 
 const PORT = parsePort();
+let mutationQueue = Promise.resolve();
+
+function runMutation(task) {
+  const result = mutationQueue.then(task, task);
+  mutationQueue = result.then(
+    () => undefined,
+    () => undefined
+  );
+  return result;
+}
 
 function sendJson(res, status, payload) {
   const body = JSON.stringify(payload);
@@ -272,27 +282,27 @@ async function handleApiPost(req, res, pathname) {
       return;
     }
     case "/api/draft": {
-      const result = await saveDraft(body);
+      const result = await runMutation(() => saveDraft(body));
       sendJson(res, 200, result);
       return;
     }
     case "/api/publish": {
-      const result = await publishPost(body);
+      const result = await runMutation(() => publishPost(body));
       sendJson(res, 200, result);
       return;
     }
     case "/api/delete": {
-      const result = await deleteEntry(body);
+      const result = await runMutation(() => deleteEntry(body));
       sendJson(res, 200, result);
       return;
     }
     case "/api/about": {
-      const result = await publishAbout(body);
+      const result = await runMutation(() => publishAbout(body));
       sendJson(res, 200, result);
       return;
     }
     case "/api/push": {
-      const result = await pushCurrent();
+      const result = await runMutation(() => pushCurrent());
       sendJson(res, 200, { ok: true, ...result });
       return;
     }

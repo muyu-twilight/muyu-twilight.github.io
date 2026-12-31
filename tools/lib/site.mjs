@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 import { existsSync } from "node:fs";
-import { cp, mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { copyFile, cp, mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { absoluteUrl, loadSiteConfig, readAbout } from "./config.mjs";
 import { escapeHtml, markdownToPlainText, renderMarkdown } from "./markdown.mjs";
@@ -421,6 +421,175 @@ async function writeOut(staging, relativePath, content) {
   await writeFile(target, content, "utf8");
 }
 
+const RETRYABLE_FS_CODES = new Set(["EBUSY", "EPERM", "EACCES", "EMFILE", "ENFILE", "ENOTEMPTY"]);
+
+function delay(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function retryFs(operation, attempts = 4) {
+  let lastError;
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
+    try {
+      return await operation();
+    } catch (error) {
+      lastError = error;
+      if (!error || !RETRYABLE_FS_CODES.has(error.code) || attempt === attempts - 1) throw error;
+      await delay(60 * 2 ** attempt);
+    }
+  }
+  throw lastError;
+}
+
+function pathKey(relativePath) {
+  const normalized = path.normalize(relativePath);
+  return process.platform === "win32" || process.platform === "darwin" ? normalized.toLowerCase() : normalized;
+}
+
+async function walkTree(root, current = root, files = [], dirs = []) {
+  let entries;
+  try {
+    entries = await readdir(current, { withFileTypes: true });
+  } catch (error) {
+    if (error && error.code === "ENOENT") return { files, dirs };
+    throw error;
+  }
+
+  for (const entry of entries) {
+    const absolute = path.join(current, entry.name);
+    const relative = path.relative(root, absolute);
+    if (entry.isDirectory()) {
+      dirs.push(relative);
+      await walkTree(root, absolute, files, dirs);
+    } else if (entry.isFile()) {
+      files.push(relative);
+    }
+  }
+  return { files, dirs };
+}
+
+async function syncDirectoryContents(sourceDir, targetDir) {
+  const source = await walkTree(sourceDir);
+  await mkdir(targetDir, { recursive: true });
+  const target = await walkTree(targetDir);
+
+  const sourceFiles = new Set(source.files.map(pathKey));
+  const sourceDirs = new Set(source.dirs.map(pathKey));
+
+  for (const file of target.files) {
+    if (!sourceFiles.has(pathKey(file))) {
+      await retryFs(() => rm(path.join(targetDir, file), { force: true }));
+    }
+  }
+
+  const obsoleteDirs = target.dirs
+    .filter((dir) => !sourceDirs.has(pathKey(dir)))
+    .sort((a, b) => b.split(path.sep).length - a.split(path.sep).length);
+  for (const dir of obsoleteDirs) {
+    await retryFs(() => rm(path.join(targetDir, dir), { recursive: true, force: true }));
+  }
+
+  for (const dir of source.dirs) {
+    const targetPath = path.join(targetDir, dir);
+    try {
+      const info = await stat(targetPath);
+      if (info.isFile()) await retryFs(() => rm(targetPath, { force: true }));
+    } catch (error) {
+      if (!error || error.code !== "ENOENT") throw error;
+    }
+  }
+
+  const orderedDirs = [...source.dirs].sort((a, b) => a.split(path.sep).length - b.split(path.sep).length);
+  for (const dir of orderedDirs) {
+    await mkdir(path.join(targetDir, dir), { recursive: true });
+  }
+
+  for (const file of source.files) {
+    const destination = path.join(targetDir, file);
+    await mkdir(path.dirname(destination), { recursive: true });
+    await retryFs(() => copyFile(path.join(sourceDir, file), destination));
+  }
+}
+
+async function replaceDocsDirectory(staging, backup) {
+  let movedOld = false;
+  try {
+    if (existsSync(DOCS_DIR)) {
+      await retryFs(() => rename(DOCS_DIR, backup));
+      movedOld = true;
+    }
+    await retryFs(() => rename(staging, DOCS_DIR));
+    if (movedOld) await rm(backup, { recursive: true, force: true }).catch(() => {});
+    return "swap";
+  } catch (renameError) {
+    // 快速换目录失败时先恢复旧目录。若旧目录已经被移走，则尝试移回原处；
+    // 如果恢复失败，必须保留 backup 目录，避免丢失唯一一份旧站点。
+    if (movedOld && existsSync(backup)) {
+      try {
+        if (existsSync(DOCS_DIR)) await retryFs(() => rm(DOCS_DIR, { recursive: true, force: true }));
+        await retryFs(() => rename(backup, DOCS_DIR));
+        movedOld = false;
+      } catch (restoreError) {
+        const failure = new Error(`更新 docs 失败，并且自动恢复旧站点目录也失败了。旧站点备份保留在：${backup}`, {
+          cause: restoreError
+        });
+        failure.code = restoreError && restoreError.code;
+        throw failure;
+      }
+    }
+
+    if (!existsSync(staging)) throw renameError;
+
+    // Windows 下 docs 可能被其他程序作为当前目录或打开着，导致整目录改名失败；
+    // 此时先复制一份备份，再逐个文件原地同步，不要求重命名 docs 目录本身。
+    let copiedBackup = false;
+    if (existsSync(DOCS_DIR)) {
+      await rm(backup, { recursive: true, force: true }).catch(() => {});
+      try {
+        await cp(DOCS_DIR, backup, { recursive: true });
+        copiedBackup = true;
+      } catch (backupError) {
+        await rm(backup, { recursive: true, force: true }).catch(() => {});
+        const failure = new Error(`无法更新 docs 目录，也无法创建临时备份：${backupError.message}`, {
+          cause: renameError
+        });
+        failure.code = backupError && backupError.code;
+        throw failure;
+      }
+    }
+
+    let syncError = null;
+    let restoreFailed = false;
+    try {
+      await syncDirectoryContents(staging, DOCS_DIR);
+    } catch (error) {
+      syncError = error;
+      if (copiedBackup) {
+        try {
+          await syncDirectoryContents(backup, DOCS_DIR);
+        } catch {
+          // 恢复备份失败时只报告原始同步错误，避免掩盖真正的失败原因
+          restoreFailed = true;
+        }
+      }
+    } finally {
+      await rm(staging, { recursive: true, force: true }).catch(() => {});
+      if (copiedBackup && !restoreFailed) await rm(backup, { recursive: true, force: true }).catch(() => {});
+    }
+
+    if (syncError) {
+      const backupNote = restoreFailed ? ` 自动恢复旧站点也失败了，旧站点备份保留在：${backup}` : "";
+      const failure = new Error(
+        `无法更新 docs 目录：${syncError.message}。它可能正被其他程序占用（例如终端当前目录、编辑器、本地预览服务或杀毒软件），请关闭占用后重试。${backupNote}`,
+        { cause: syncError }
+      );
+      failure.code = syncError && syncError.code;
+      throw failure;
+    }
+    return "sync";
+  }
+}
+
 export async function buildSite() {
   const site = await loadSiteConfig();
   const about = await readAbout();
@@ -513,24 +682,7 @@ export async function buildSite() {
       }
     }
 
-    let movedOld = false;
-    let movedNew = false;
-    try {
-      if (existsSync(DOCS_DIR)) {
-        await rename(DOCS_DIR, backup);
-        movedOld = true;
-      }
-      await rename(staging, DOCS_DIR);
-      movedNew = true;
-    } catch (error) {
-      if (!movedNew && movedOld && existsSync(backup)) {
-        await rm(DOCS_DIR, { recursive: true, force: true }).catch(() => {});
-        await rename(backup, DOCS_DIR).catch(() => {});
-      }
-      await rm(staging, { recursive: true, force: true }).catch(() => {});
-      throw error;
-    }
-    if (movedOld) await rm(backup, { recursive: true, force: true }).catch(() => {});
+    await replaceDocsDirectory(staging, backup);
 
     return {
       posts: posts.length,
@@ -541,7 +693,6 @@ export async function buildSite() {
     };
   } catch (error) {
     await rm(staging, { recursive: true, force: true }).catch(() => {});
-    await rm(backup, { recursive: true, force: true }).catch(() => {});
     throw error;
   }
 }
