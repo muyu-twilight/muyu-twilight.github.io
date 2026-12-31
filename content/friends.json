@@ -1,4 +1,11 @@
 {
   "repository": "muyu-twilight/muyu-twilight.github.io",
-  "friends": []
+  "friends": [
+    {
+      "name": "火星气流 · 星辉观测所",
+      "url": "https://hxql666.github.io/",
+      "avatar": "https://hxql666.github.io/images/avatar-hxql.jpg",
+      "description": "在粉白星辉与代码秩序之间，记录算法、引擎技术、随笔与百合同人灵感。"
+    }
+  ]
 }
