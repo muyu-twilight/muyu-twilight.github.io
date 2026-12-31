@@ -42,10 +42,11 @@ git push -u origin main
 ```text
 content/site.json   站点标题、作者、简介、网址
 content/about.md    关于页
+content/friends.json 友链列表与 GitHub 申请仓库
 content/posts/      已发布文章
 content/drafts/     草稿（仅本机，不进入 Git）
 content/uploads/    上传的图片（被发布内容引用后才进入 Git）
-assets/             站点样式与搜索脚本
+assets/             首页头像、站点样式与脚本
 tools/              生成器与本地写作台
 docs/               构建生成的静态站点（GitHub Pages 发布目录，请勿手改）
 ```
@@ -69,6 +70,26 @@ pinned: false
 ```
 
 站点信息修改 `content/site.json`（包括标题、作者、简介、`avatar` 首页头像和 GitHub 地址），关于页修改 `content/about.md`。正文支持常用 Markdown 语法，原始 HTML 会作为普通文字转义显示。
+
+## 友链
+
+`/friends/` 页面展示友链列表、本站信息和友链申请表单。友链收录在 `content/friends.json`：
+
+```json
+{
+  "repository": "muyu-twilight/muyu-twilight.github.io",
+  "friends": [
+    {
+      "name": "朋友站点",
+      "url": "https://example.com/",
+      "avatar": "https://example.com/avatar.png",
+      "description": "一句话介绍"
+    }
+  ]
+}
+```
+
+访客可以复制本站信息，填写自己的站点资料后一键打开预填好的 GitHub Issue 提交申请。`repository` 对应的仓库需要开启 Issues；留空时隐藏 GitHub 提交按钮，但“仅复制申请文本”仍可使用。
 
 ## 注意事项
 

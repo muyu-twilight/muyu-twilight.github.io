@@ -11,6 +11,7 @@ export const DOCS_DIR = path.join(ROOT, "docs");
 export const ADMIN_DIR = path.join(ROOT, "tools", "admin");
 export const SITE_FILE = path.join(CONTENT_DIR, "site.json");
 export const ABOUT_FILE = path.join(CONTENT_DIR, "about.md");
+export const FRIENDS_FILE = path.join(CONTENT_DIR, "friends.json");
 
 export function toPosix(filePath) {
   return filePath.split(path.sep).join("/");

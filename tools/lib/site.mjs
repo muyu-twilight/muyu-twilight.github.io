@@ -2,7 +2,7 @@ import crypto from "node:crypto";
 import { existsSync } from "node:fs";
 import { copyFile, cp, mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { absoluteUrl, loadSiteConfig, readAbout } from "./config.mjs";
+import { absoluteUrl, loadFriendsConfig, loadSiteConfig, readAbout } from "./config.mjs";
 import { escapeHtml, markdownToPlainText, renderMarkdown } from "./markdown.mjs";
 import { listEntries } from "./post.mjs";
 import { ASSETS_DIR, CONTENT_DIR, DOCS_DIR, ROOT } from "./paths.mjs";
@@ -12,6 +12,7 @@ const NAV_ITEMS = [
   { key: "archive", label: "归档", href: "/archive/" },
   { key: "categories", label: "分类", href: "/categories/" },
   { key: "tags", label: "标签", href: "/tags/" },
+  { key: "friends", label: "友链", href: "/friends/" },
   { key: "search", label: "搜索", href: "/search/" },
   { key: "about", label: "关于", href: "/about/" }
 ];
@@ -38,6 +39,30 @@ function safeCover(raw) {
   if (!url) return "";
   if (/^https?:\/\//i.test(url)) return url;
   if (url.startsWith("/uploads/") && !url.includes("..")) return url;
+  return "";
+}
+
+function safeSiteImage(raw) {
+  const url = String(raw ?? "").trim();
+  if (!url) return "";
+  if (/^https?:\/\//i.test(url)) return url;
+  if (url.startsWith("/uploads/") && !url.includes("..")) return url;
+  if (url.startsWith("/assets/") && !url.includes("..")) return url;
+  return "";
+}
+
+function safeExternalUrl(raw) {
+  const url = String(raw ?? "").trim();
+  if (!url || /[\u0000-\u001f\u007f\s]/.test(url)) return "";
+  if (!/^https?:\/\//i.test(url)) return "";
+  return url;
+}
+
+function safeFriendAvatar(raw) {
+  const url = String(raw ?? "").trim();
+  if (!url) return "";
+  if (/^https?:\/\//i.test(url)) return /[\u0000-\u001f\u007f\s]/.test(url) ? "" : url;
+  if ((url.startsWith("/uploads/") || url.startsWith("/assets/")) && !url.includes("..")) return url;
   return "";
 }
 
@@ -228,7 +253,7 @@ function renderPostCards(posts, ctx) {
 
 function renderHome(posts, site, ctx) {
   const heroDesc = site.subtitle || site.description;
-  const avatar = safeCover(site.avatar);
+  const avatar = safeSiteImage(site.avatar);
   const avatarAlt = site.author ? `${site.author}的头像` : `${site.title}的头像`;
   const heroProfile = avatar
     ? `<div class="hero-profile">
@@ -390,6 +415,112 @@ function renderSearchPage(site) {
     canonicalPath: "/search/",
     active: "search",
     body: `${body}\n<script src="/assets/site.js" defer></script>`
+  });
+}
+
+function renderFriendList(friends) {
+  if (!friends.length) {
+    return '<p class="empty">还没有收录友链，欢迎申请成为第一个朋友。</p>';
+  }
+
+  return `<div class="friend-list">${friends
+    .map((friend) => {
+      const url = safeExternalUrl(friend.url);
+      const avatar = safeFriendAvatar(friend.avatar);
+      const initial = Array.from(friend.name)[0] || "友";
+      const avatarHtml = avatar
+        ? `<img class="friend-avatar" src="${escapeHtml(avatar)}" alt="${escapeHtml(friend.name)}的头像" loading="lazy">`
+        : `<span class="friend-avatar-fallback" aria-hidden="true">${escapeHtml(initial)}</span>`;
+      const inner = `${avatarHtml}<span class="friend-card-body"><span class="friend-card-name">${escapeHtml(friend.name)}</span>${
+        friend.description ? `<span class="friend-card-desc">${escapeHtml(friend.description)}</span>` : ""
+      }</span>`;
+      return url
+        ? `<a class="friend-card" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${inner}</a>`
+        : `<div class="friend-card">${inner}</div>`;
+    })
+    .join("\n")}</div>`;
+}
+
+function renderFriendsPage(friendsConfig, site) {
+  const repository = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(friendsConfig.repository)
+    ? friendsConfig.repository
+    : "";
+  const friends = friendsConfig.friends;
+  const recordsUrl = repository
+    ? `https://github.com/${repository}/issues?q=${encodeURIComponent("is:issue 友链申请")}`
+    : "";
+  const siteAddress = absoluteUrl(site, "/");
+  const avatar = safeSiteImage(site.avatar);
+  const avatarUrl = avatar ? (/^https?:\/\//i.test(avatar) ? avatar : absoluteUrl(site, avatar)) : "";
+  const infoRows = [
+    ["名称", site.title],
+    ["地址", siteAddress],
+    ["头像", avatarUrl],
+    ["简介", site.description]
+  ]
+    .map(
+      ([label, value]) =>
+        `<li class="site-info-row"><span class="info-label">${escapeHtml(label)}</span><span class="info-value">${
+          value ? escapeHtml(value) : '<span class="info-empty">（未设置）</span>'
+        }</span>${
+          value
+            ? `<button type="button" class="copy-btn" data-copy-value="${escapeHtml(value)}">复制</button>`
+            : '<span aria-hidden="true"></span>'
+        }</li>`
+    )
+    .join("\n");
+  const actions = `<div class="friends-actions">${
+    recordsUrl
+      ? `<a class="friend-action-btn" href="${escapeHtml(recordsUrl)}" target="_blank" rel="noopener noreferrer">申请记录 <span aria-hidden="true">↗</span></a>`
+      : ""
+  }<button type="button" class="friend-action-btn primary" id="friend-apply-toggle" aria-expanded="false" aria-controls="friend-apply">+ 申请友链</button></div>`;
+  const submitButton = repository
+    ? '<button type="submit" class="friend-submit-btn">前往 GitHub 提交申请 <span aria-hidden="true">↗</span></button>'
+    : "";
+  const body = `<main id="main" class="container narrow" data-friends-page data-repository="${escapeHtml(repository)}" data-site-name="${escapeHtml(site.title)}">
+  <header class="page-head friends-head">
+    <div>
+      <p class="page-kicker">Friends</p>
+      <h1>交换友链</h1>
+      <p>欢迎交换友链。可以先复制本站信息，再提交你的站点资料。</p>
+    </div>
+    ${actions}
+  </header>
+  <section class="friends-directory" aria-label="友链列表">
+    <div class="section-heading"><h2>我的朋友们</h2><span>${friends.length} 位</span></div>
+    ${renderFriendList(friends)}
+  </section>
+  <section class="friends-card" aria-labelledby="site-info-title">
+    <div class="friends-card-head"><h2 id="site-info-title">本站信息</h2><p>欢迎先将本站加入友链，点击单项即可复制</p></div>
+    <ul class="site-info-list">
+      ${infoRows}
+    </ul>
+  </section>
+  <section id="friend-apply" class="friends-card friends-apply" aria-labelledby="friend-apply-title" hidden>
+    <div class="friends-card-head"><h2 id="friend-apply-title">填写你的站点信息</h2><p>填写后点击「前往 GitHub 提交申请」，会自动预填 Issue 内容，确认即可提交给我审核。</p></div>
+    <form id="friend-apply-form" class="friends-form" novalidate>
+      <div class="friends-form-grid">
+        <label class="friends-field"><span>名称 <em class="required">*</em></span><input id="friend-name" type="text" maxlength="60" placeholder="例如：我的小站" autocomplete="off"></label>
+        <label class="friends-field"><span>地址 <em class="required">*</em></span><input id="friend-url" type="url" maxlength="300" placeholder="https://your-site.com" autocomplete="off" spellcheck="false"></label>
+        <label class="friends-field"><span>头像 <small>（可选）</small></span><input id="friend-avatar" type="url" maxlength="300" placeholder="https://your-site.com/avatar.png" autocomplete="off" spellcheck="false"></label>
+        <label class="friends-field"><span>简介 <em class="required">*</em></span><input id="friend-description" type="text" maxlength="200" placeholder="一句话介绍你的站点" autocomplete="off"></label>
+      </div>
+      <label class="friend-confirm"><input id="friend-confirm" type="checkbox"><span>我已先将「${escapeHtml(site.title)}」加入本站友链</span></label>
+      <p id="friend-form-message" class="friend-form-message" role="status" aria-live="polite"></p>
+      <div class="friends-form-actions">
+        <button type="button" id="friend-copy-btn" class="friend-copyall-btn">仅复制申请文本</button>
+        ${submitButton}
+      </div>
+    </form>
+  </section>
+</main>`;
+  return layout({
+    site,
+    title: "交换友链",
+    description: "友情链接与友链申请",
+    canonicalPath: "/friends/",
+    active: "friends",
+    body: `${body}\n<script src="/assets/friends.js" defer></script>`
   });
 }
 
@@ -610,6 +741,7 @@ async function replaceDocsDirectory(staging, backup) {
 export async function buildSite() {
   const site = await loadSiteConfig();
   const about = await readAbout();
+  const friendsConfig = await loadFriendsConfig();
   const { posts } = await listEntries();
   const ctx = { ...buildTaxonomies(posts), posts };
 
@@ -651,6 +783,7 @@ export async function buildSite() {
     );
     await writeOut(staging, "search/index.html", renderSearchPage(site));
     await writeOut(staging, "about/index.html", renderAboutPage(about, site));
+    await writeOut(staging, "friends/index.html", renderFriendsPage(friendsConfig, site));
     await writeOut(staging, "404.html", render404Page(site, ctx));
     await writeOut(staging, "search-index.json", JSON.stringify(buildSearchIndex(posts, ctx)));
 
@@ -682,7 +815,7 @@ export async function buildSite() {
     }
 
     for (const ref of extractUploadRefs(about)) uploadRefs.add(ref);
-    const avatarRef = safeCover(site.avatar);
+    const avatarRef = safeSiteImage(site.avatar);
     if (avatarRef.startsWith("/uploads/")) uploadRefs.add(avatarRef);
 
     for (const ref of uploadRefs) {
