@@ -1199,20 +1199,43 @@ mark {
 }
 
 .gallery-grid {
-  column-width: 220px;
-  column-gap: 1rem;
+  --gallery-gap: 1rem;
+  --gallery-row-height: 220px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--gallery-gap);
+}
+
+.gallery-grid:not(.is-row-layout) .gallery-card {
+  flex: 0 0 calc((100% - 2 * var(--gallery-gap)) / 3);
+}
+
+.gallery-grid.is-row-layout {
+  flex-direction: column;
+  flex-wrap: nowrap;
+}
+
+.gallery-row {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: flex-start;
+  gap: var(--gallery-gap);
+  width: 100%;
 }
 
 .gallery-card {
   display: block;
   width: 100%;
-  margin: 0 0 1rem;
-  break-inside: avoid;
-  -webkit-column-break-inside: avoid;
+  margin: 0;
   overflow: hidden;
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);
+}
+
+.gallery-row .gallery-card {
+  flex: 0 0 auto;
 }
 
 .gallery-card:hover,
@@ -1350,6 +1373,16 @@ body.gallery-viewer-open {
   object-fit: contain;
   border-radius: 4px;
   box-shadow: 0 18px 60px rgba(0, 0, 0, 0.35);
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
+.gallery-viewer.is-zoomed .gallery-viewer-stage {
+  cursor: grab;
+}
+
+.gallery-viewer.is-dragging .gallery-viewer-stage {
+  cursor: grabbing;
 }
 
 .gallery-viewer.is-zoomed .gallery-viewer-canvas {
@@ -1406,13 +1439,14 @@ body.gallery-viewer-open {
 }
 
 .gallery-viewer-footer {
-  display: flex;
-  flex: none;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  gap: 0.55rem;
-  max-height: 45vh;
-  padding: 0.45rem 1rem 1rem;
+  gap: 1rem;
+  flex: none;
+  width: 100%;
+  max-height: 32vh;
+  padding: 0.6rem 1.2rem 0.8rem;
   overflow: auto;
 }
 
@@ -1425,6 +1459,7 @@ body.gallery-viewer-open {
   border: 1px solid rgba(255, 255, 255, 0.11);
   border-radius: 999px;
   backdrop-filter: blur(4px);
+  justify-self: end;
 }
 
 .gallery-viewer-tool,
@@ -1494,16 +1529,16 @@ body.gallery-viewer-open {
 .gallery-viewer-info {
   display: flex;
   flex-direction: column;
-  align-items: center;
-  gap: 0.36rem;
-  width: min(760px, 100%);
-  text-align: center;
+  align-items: flex-start;
+  gap: 0.34rem;
+  min-width: 0;
+  text-align: left;
 }
 
 .gallery-viewer-tags {
   display: flex;
   flex-wrap: wrap;
-  justify-content: center;
+  justify-content: flex-start;
   gap: 0.35rem;
 }
 
@@ -1519,10 +1554,15 @@ body.gallery-viewer-open {
 }
 
 .gallery-viewer-description {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
   margin: 0;
+  overflow: hidden;
   color: #d7dade;
   font-size: 0.85rem;
   line-height: 1.65;
+  text-align: left;
   white-space: pre-line;
   overflow-wrap: anywhere;
 }
@@ -1531,7 +1571,7 @@ body.gallery-viewer-open {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: center;
+  justify-content: flex-start;
   gap: 0.35rem;
   color: #a9afb6;
   font-size: 0.77rem;
@@ -2010,12 +2050,15 @@ a.friend-card:hover {
   }
 
   .gallery-grid {
-    column-width: 145px;
-    column-gap: 0.75rem;
+    --gallery-gap: 0.75rem;
+    --gallery-row-height: 150px;
+  }
+
+  .gallery-grid:not(.is-row-layout) .gallery-card {
+    flex-basis: calc((100% - var(--gallery-gap)) / 2);
   }
 
   .gallery-card {
-    margin-bottom: 0.75rem;
     border-radius: 10px;
   }
 
@@ -2050,13 +2093,15 @@ a.friend-card:hover {
   }
 
   .gallery-viewer-footer {
-    gap: 0.4rem;
-    max-height: 42vh;
-    padding: 0.35rem 0.7rem 0.75rem;
+    align-items: end;
+    gap: 0.5rem;
+    max-height: 38vh;
+    padding: 0.35rem 0.65rem 0.65rem;
   }
 
   .gallery-viewer-toolbar {
-    gap: 0.18rem;
+    gap: 0.15rem;
+    padding: 0.25rem;
   }
 
   .gallery-viewer-tool,
@@ -2077,7 +2122,8 @@ a.friend-card:hover {
   }
 
   .gallery-viewer-description {
-    font-size: 0.82rem;
+    -webkit-line-clamp: 2;
+    font-size: 0.78rem;
   }
 
   .archive-list li {

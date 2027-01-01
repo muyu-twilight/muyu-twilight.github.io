@@ -53,6 +53,7 @@ const els = {
   galleryPreview: $("gallery-preview"),
   galleryTags: $("gallery-tags"),
   galleryDate: $("gallery-date"),
+  galleryDateToday: $("gallery-date-today"),
   galleryDescription: $("gallery-description"),
   gallerySubmit: $("gallery-submit"),
   galleryCancelEdit: $("gallery-cancel-edit"),
@@ -355,6 +356,148 @@ async function createGalleryThumbnail(file) {
   } finally {
     URL.revokeObjectURL(objectUrl);
   }
+}
+
+function normalizeExifDate(value) {
+  const match = String(value ?? "").trim().match(/^(\d{4})[:\-](\d{2})[:\-](\d{2})/);
+  if (!match) return "";
+  const date = `${match[1]}-${match[2]}-${match[3]}`;
+  const parsed = new Date(`${date}T00:00:00Z`);
+  return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === date ? date : "";
+}
+
+function readExifDateFromTiff(view, tiffStart) {
+  if (tiffStart + 8 > view.byteLength) return "";
+  const byteOrder = view.getUint16(tiffStart);
+  let littleEndian;
+  if (byteOrder === 0x4949) littleEndian = true;
+  else if (byteOrder === 0x4d4d) littleEndian = false;
+  else return "";
+  if (view.getUint16(tiffStart + 2, littleEndian) !== 42) return "";
+
+  const ifd = tiffStart + view.getUint32(tiffStart + 4, littleEndian);
+  if (ifd + 2 > view.byteLength) return "";
+  const count = view.getUint16(ifd, littleEndian);
+  let original = "";
+  let digitized = "";
+  let generic = "";
+
+  for (let index = 0; index < count; index += 1) {
+    const entry = ifd + 2 + index * 12;
+    if (entry + 12 > view.byteLength) break;
+    const tag = view.getUint16(entry, littleEndian);
+    if (tag !== 0x9003 && tag !== 0x9004 && tag !== 0x0132) continue;
+    if (view.getUint16(entry + 2, littleEndian) !== 2) continue;
+    const size = view.getUint32(entry + 4, littleEndian);
+    if (size < 10 || size > 64) continue;
+    const valueOffset = size <= 4 ? entry + 8 : tiffStart + view.getUint32(entry + 8, littleEndian);
+    if (valueOffset + Math.min(size, 32) > view.byteLength) continue;
+
+    let text = "";
+    for (let indexByte = 0; indexByte < Math.min(size, 32); indexByte += 1) {
+      const code = view.getUint8(valueOffset + indexByte);
+      if (code === 0) break;
+      text += String.fromCharCode(code);
+    }
+    const date = normalizeExifDate(text);
+    if (!date) continue;
+    if (tag === 0x9003) original = date;
+    else if (tag === 0x9004) digitized = date;
+    else if (!generic) generic = date;
+  }
+
+  return original || digitized || generic;
+}
+
+function asciiAt(bytes, offset, length) {
+  let text = "";
+  for (let index = 0; index < length; index += 1) text += String.fromCharCode(bytes[offset + index]);
+  return text;
+}
+
+async function readPhotoExifDate(file) {
+  let bytes;
+  try {
+    bytes = new Uint8Array(await file.slice(0, 2 * 1024 * 1024).arrayBuffer());
+  } catch {
+    return "";
+  }
+  if (bytes.length < 16) return "";
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+
+  if (bytes[0] === 0xff && bytes[1] === 0xd8) {
+    let offset = 2;
+    while (offset + 4 <= bytes.length) {
+      if (bytes[offset] !== 0xff) {
+        offset += 1;
+        continue;
+      }
+      const marker = bytes[offset + 1];
+      if (marker === 0xff) {
+        offset += 1;
+        continue;
+      }
+      if (marker === 0xd9 || marker === 0xda) break;
+      if (marker === 0x00 || marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) {
+        offset += 2;
+        continue;
+      }
+      if (offset + 4 > bytes.length) break;
+      const size = view.getUint16(offset + 2);
+      if (size < 2) break;
+      const dataStart = offset + 4;
+      if (
+        marker === 0xe1 &&
+        size >= 8 &&
+        asciiAt(bytes, dataStart, 4) === "Exif" &&
+        bytes[dataStart + 4] === 0 &&
+        bytes[dataStart + 5] === 0
+      ) {
+        const date = readExifDateFromTiff(view, dataStart + 6);
+        if (date) return date;
+      }
+      offset += 2 + size;
+    }
+    return "";
+  }
+
+  const pngSignature = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+  if (pngSignature.every((value, index) => bytes[index] === value)) {
+    let offset = 8;
+    while (offset + 12 <= bytes.length) {
+      const size = view.getUint32(offset);
+      const type = asciiAt(bytes, offset + 4, 4);
+      const dataStart = offset + 8;
+      if (dataStart + size > bytes.length) break;
+      if (type === "eXIf") {
+        const date = readExifDateFromTiff(view, dataStart);
+        if (date) return date;
+      }
+      if (type === "IEND") break;
+      offset = dataStart + size + 4;
+    }
+    return "";
+  }
+
+  if (bytes.length >= 12 && asciiAt(bytes, 0, 4) === "RIFF" && asciiAt(bytes, 8, 4) === "WEBP") {
+    let offset = 12;
+    while (offset + 8 <= bytes.length) {
+      const fourcc = asciiAt(bytes, offset, 4);
+      const size = view.getUint32(offset + 4, true);
+      const dataStart = offset + 8;
+      if (dataStart + size > bytes.length) break;
+      if (fourcc === "EXIF") {
+        let tiffStart = dataStart;
+        if (size >= 6 && asciiAt(bytes, dataStart, 4) === "Exif" && bytes[dataStart + 4] === 0 && bytes[dataStart + 5] === 0) {
+          tiffStart += 6;
+        }
+        const date = readExifDateFromTiff(view, tiffStart);
+        if (date) return date;
+      }
+      offset = dataStart + size + (size % 2);
+    }
+  }
+  return "";
 }
 
 function renderRepoInfo(repo) {
@@ -1251,6 +1394,13 @@ async function handleGalleryFilePicked(file) {
     return;
   }
 
+  let exifDate = "";
+  try {
+    exifDate = await readPhotoExifDate(file);
+  } catch {
+    exifDate = "";
+  }
+
   setBusy(true, "正在处理图片并生成缩略图…");
   try {
     const result = await uploadGalleryImage(file);
@@ -1266,12 +1416,16 @@ async function handleGalleryFilePicked(file) {
     }
     els.galleryUrl.value = result.url;
     els.galleryThumb.value = thumbUrl;
+    if (exifDate) els.galleryDate.value = exifDate;
     updateGalleryPreview();
+    const dateNote = exifDate ? `已按照片信息填入日期 ${exifDate}。` : "";
     showNotice({
       title: thumbUrl ? "图片上传完成" : "原图上传完成",
-      message: thumbUrl
-        ? "已生成缩略图并填入图片地址。保存图片信息并推送后，图片才会出现在公开图库页。"
-        : "原图已上传，但缩略图生成失败；保存后公开页会直接显示原图。",
+      message: `${
+        thumbUrl
+          ? "已生成缩略图并填入图片地址。保存图片信息并推送后，图片才会出现在公开图库页。"
+          : "原图已上传，但缩略图生成失败；保存后公开页会直接显示原图。"
+      }${dateNote}`,
       type: thumbUrl ? "success" : "info"
     });
   } catch (error) {
@@ -1369,6 +1523,10 @@ function bindEvents() {
   });
 
   els.galleryUploadBtn.addEventListener("click", () => els.galleryFile.click());
+  els.galleryDateToday.addEventListener("click", () => {
+    if (state.busy) return;
+    els.galleryDate.value = todayLocal();
+  });
   els.galleryFile.addEventListener("change", () =>
     handleGalleryFilePicked(els.galleryFile.files && els.galleryFile.files[0])
   );

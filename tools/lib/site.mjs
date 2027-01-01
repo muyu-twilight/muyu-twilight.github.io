@@ -550,7 +550,7 @@ function renderGalleryPage(gallery, site) {
           const ariaLabel = photo.tags.length ? `查看原图：${photo.tags.join("、")}` : "查看原图";
           return `<figure class="gallery-card" data-gallery-category="${escapeHtml(category)}" data-gallery-tags="${escapeHtml(JSON.stringify(photo.tags))}" data-gallery-description="${escapeHtml(photo.description || "")}" data-gallery-date="${escapeHtml(photo.date || "")}">
         <a class="gallery-card-image" href="${escapeHtml(photo.originalUrl)}" target="_blank" rel="noopener noreferrer" data-gallery-lightbox aria-label="${escapeHtml(ariaLabel)}">
-          <img src="${escapeHtml(photo.thumbUrl)}" alt="${escapeHtml(alt)}" loading="lazy" decoding="async">
+          <img src="${escapeHtml(photo.thumbUrl)}" alt="${escapeHtml(alt)}" decoding="async">
         </a>
       </figure>`;
         })
@@ -591,7 +591,7 @@ function renderGalleryPage(gallery, site) {
       <div class="gallery-viewer-stage-wrap">
         <div class="gallery-viewer-stage" id="gallery-viewer-stage">
           <div class="gallery-viewer-canvas" id="gallery-viewer-canvas">
-            <img id="gallery-viewer-image" alt="" hidden>
+            <img id="gallery-viewer-image" alt="" draggable="false" hidden>
             <p class="gallery-viewer-status" id="gallery-viewer-status" role="status">正在加载原图…</p>
           </div>
         </div>
@@ -599,17 +599,17 @@ function renderGalleryPage(gallery, site) {
         <button type="button" class="gallery-viewer-nav is-next" id="gallery-viewer-next" aria-label="下一张" title="下一张">›</button>
       </div>
       <footer class="gallery-viewer-footer">
+        <div class="gallery-viewer-info">
+          <div class="gallery-viewer-tags" id="gallery-viewer-tags" hidden></div>
+          <p class="gallery-viewer-description" id="gallery-viewer-description" hidden></p>
+          <div class="gallery-viewer-meta" id="gallery-viewer-meta" hidden></div>
+        </div>
         <div class="gallery-viewer-toolbar" role="group" aria-label="图片缩放与原始文件">
           <button type="button" class="gallery-viewer-tool" id="gallery-viewer-zoom-out" aria-label="缩小" title="缩小">−</button>
           <button type="button" class="gallery-viewer-zoom" id="gallery-viewer-zoom-reset" title="点击恢复 100%">100%</button>
           <button type="button" class="gallery-viewer-tool" id="gallery-viewer-zoom-in" aria-label="放大" title="放大">+</button>
           <span class="gallery-viewer-tool-divider" aria-hidden="true"></span>
           <a class="gallery-viewer-original" id="gallery-viewer-original" href="#" target="_blank" rel="noopener noreferrer">原图 <span aria-hidden="true">↗</span></a>
-        </div>
-        <div class="gallery-viewer-info">
-          <div class="gallery-viewer-tags" id="gallery-viewer-tags" hidden></div>
-          <p class="gallery-viewer-description" id="gallery-viewer-description" hidden></p>
-          <div class="gallery-viewer-meta" id="gallery-viewer-meta" hidden></div>
         </div>
       </footer>
     </section>

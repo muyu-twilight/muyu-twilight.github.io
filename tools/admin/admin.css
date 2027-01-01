@@ -698,6 +698,22 @@ textarea {
   flex: none;
 }
 
+.gallery-date-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.gallery-date-row input {
+  flex: 1;
+  min-width: 0;
+}
+
+.gallery-date-row .btn {
+  flex: none;
+  height: 2.55rem;
+}
+
 .gallery-preview-wrap {
   display: flex;
   align-items: center;

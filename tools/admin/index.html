@@ -193,10 +193,14 @@
               <input id="gallery-tags" type="text" placeholder="用逗号分隔，例如：风景, 日落" autocomplete="off">
               <span class="help">最多 30 个；公开图库可按标签继续筛选。</span>
             </label>
-            <label class="field">
-              <span class="field-label">日期</span>
-              <input id="gallery-date" type="date">
-            </label>
+            <div class="field">
+              <label class="field-label" for="gallery-date">日期</label>
+              <div class="gallery-date-row">
+                <input id="gallery-date" type="date">
+                <button type="button" id="gallery-date-today" class="btn ghost">设为今日</button>
+              </div>
+              <span class="help">选择照片时会自动读取照片信息里的拍摄日期。</span>
+            </div>
           </div>
           <label class="field">
             <span class="field-label">描述</span>

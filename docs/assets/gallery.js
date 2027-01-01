@@ -25,13 +25,18 @@
   const viewerZoomIn = document.getElementById("gallery-viewer-zoom-in");
   const viewerOriginal = document.getElementById("gallery-viewer-original");
 
-  const ZOOM_LEVELS = [1, 1.5, 2, 3];
+  const MIN_ZOOM = 1;
+  const MAX_ZOOM = 5;
   let activeCategory = null;
   let activeTag = null;
   let currentIndex = -1;
   let visibleCards = [];
   let returnFocus = null;
-  let zoomIndex = 0;
+  let zoom = 1;
+  let fitWidth = 0;
+  let fitHeight = 0;
+  let dragState = null;
+  let layoutFrame = null;
 
   function escapeHtml(value) {
     return String(value ?? "").replace(/[&<>"']/g, (char) => {
@@ -57,6 +62,87 @@
 
   function cardsForCategory(category) {
     return cards.filter((card) => category === null || card.dataset.galleryCategory === category);
+  }
+
+  function readCssPixels(element, variable, fallback) {
+    const raw = getComputedStyle(element).getPropertyValue(variable).trim();
+    if (!raw) return fallback;
+    const value = Number.parseFloat(raw);
+    if (!Number.isFinite(value)) return fallback;
+    if (raw.endsWith("rem")) {
+      const rootSize = Number.parseFloat(getComputedStyle(document.documentElement).fontSize || "16") || 16;
+      return value * rootSize;
+    }
+    return value;
+  }
+
+  function layoutSection(section) {
+    const grid = section.querySelector(".gallery-grid");
+    if (!grid || section.hidden) return;
+    const sectionCards = cards.filter(
+      (card) => card.dataset.galleryCategory === section.dataset.galleryCategory && !card.hidden
+    );
+    grid.replaceChildren();
+    grid.classList.add("is-row-layout");
+    if (!sectionCards.length) return;
+
+    const availableWidth = grid.clientWidth;
+    if (availableWidth <= 0) return;
+    const gap = readCssPixels(grid, "--gallery-gap", 16);
+    const targetHeight = readCssPixels(grid, "--gallery-row-height", 220);
+    const entries = sectionCards.map((card) => {
+      const image = card.querySelector("img");
+      const ratio =
+        image && image.naturalWidth > 0 && image.naturalHeight > 0 ? image.naturalWidth / image.naturalHeight : 1;
+      return { card, ratio };
+    });
+
+    const rows = [];
+    let current = [];
+    let currentRatio = 0;
+    for (const entry of entries) {
+      if (current.length > 0) {
+        const candidateWidth = targetHeight * (currentRatio + entry.ratio) + gap * current.length;
+        if (candidateWidth > availableWidth + 0.5) {
+          rows.push({ entries: current, ratio: currentRatio });
+          current = [];
+          currentRatio = 0;
+        }
+      }
+      current.push(entry);
+      currentRatio += entry.ratio;
+    }
+    if (current.length) rows.push({ entries: current, ratio: currentRatio });
+
+    rows.forEach((row, rowIndex) => {
+      const isLastRow = rowIndex === rows.length - 1;
+      const rowGaps = gap * Math.max(0, row.entries.length - 1);
+      let rowHeight = (availableWidth - rowGaps) / row.ratio;
+      if (isLastRow) rowHeight = Math.min(targetHeight, rowHeight);
+      const rowElement = document.createElement("div");
+      rowElement.className = "gallery-row";
+      if (isLastRow) rowElement.classList.add("is-last-row");
+      for (const entry of row.entries) {
+        entry.card.style.width = `${(rowHeight * entry.ratio).toFixed(2)}px`;
+        entry.card.style.height = "auto";
+        rowElement.appendChild(entry.card);
+      }
+      grid.appendChild(rowElement);
+    });
+  }
+
+  function layoutVisibleSections() {
+    for (const section of sections) {
+      if (!section.hidden) layoutSection(section);
+    }
+  }
+
+  function scheduleLayout() {
+    if (layoutFrame !== null) return;
+    layoutFrame = window.requestAnimationFrame(() => {
+      layoutFrame = null;
+      layoutVisibleSections();
+    });
   }
 
   function buildTagFilters() {
@@ -95,7 +181,8 @@
     for (const section of sections) {
       const categoryMatches = activeCategory === null || section.dataset.galleryCategory === activeCategory;
       let visibleCount = 0;
-      for (const card of section.querySelectorAll(".gallery-card")) {
+      for (const card of cards) {
+        if (card.dataset.galleryCategory !== section.dataset.galleryCategory) continue;
         const tagMatches = activeTag === null || tagsOf(card).includes(activeTag);
         const show = categoryMatches && tagMatches;
         card.hidden = !show;
@@ -105,6 +192,7 @@
       const countEl = section.querySelector(".gallery-section-count");
       if (countEl) countEl.textContent = `${visibleCount} 张`;
     }
+    scheduleLayout();
   }
 
   function updateUrl() {
@@ -122,23 +210,6 @@
     buildTagFilters();
     applyFilters();
     if (updateUrlAfter) updateUrl();
-  }
-
-  function setZoom(index, resetScroll = true) {
-    zoomIndex = Math.max(0, Math.min(ZOOM_LEVELS.length - 1, index));
-    const zoom = ZOOM_LEVELS[zoomIndex];
-    if (viewerZoomReset) viewerZoomReset.textContent = `${Math.round(zoom * 100)}%`;
-    if (viewer) viewer.classList.toggle("is-zoomed", zoom > 1);
-    if (viewerImage) {
-      if (zoom === 1) viewerImage.style.removeProperty("width");
-      else viewerImage.style.width = `${Math.round(zoom * 100)}%`;
-    }
-    if (viewerZoomOut) viewerZoomOut.disabled = zoomIndex === 0;
-    if (viewerZoomIn) viewerZoomIn.disabled = zoomIndex === ZOOM_LEVELS.length - 1;
-    if (viewerStage && resetScroll) {
-      viewerStage.scrollTop = 0;
-      viewerStage.scrollLeft = 0;
-    }
   }
 
   function renderViewerInfo(card) {
@@ -164,6 +235,95 @@
     viewerMeta.hidden = metaParts.length === 0;
   }
 
+  function updateZoomUi() {
+    if (viewer) viewer.classList.toggle("is-zoomed", zoom > 1.0005);
+    if (viewerZoomReset) viewerZoomReset.textContent = `${Math.round(zoom * 100)}%`;
+    if (viewerZoomOut) viewerZoomOut.disabled = zoom <= 1.0005;
+    if (viewerZoomIn) viewerZoomIn.disabled = zoom >= MAX_ZOOM - 0.0005;
+  }
+
+  function applyZoomStyles() {
+    if (!viewerImage || !fitWidth || !fitHeight) return;
+    const appliedZoom = zoom <= 1.0005 ? 1 : zoom;
+    viewerImage.style.width = `${Math.round(fitWidth * appliedZoom * 100) / 100}px`;
+    viewerImage.style.height = `${Math.round(fitHeight * appliedZoom * 100) / 100}px`;
+  }
+
+  function resetViewerZoom() {
+    zoom = 1;
+    fitWidth = 0;
+    fitHeight = 0;
+    dragState = null;
+    if (viewerImage) {
+      viewerImage.style.removeProperty("width");
+      viewerImage.style.removeProperty("height");
+    }
+    if (viewer) viewer.classList.remove("is-zoomed", "is-dragging");
+    if (viewerZoomReset) viewerZoomReset.textContent = "100%";
+    if (viewerZoomOut) viewerZoomOut.disabled = true;
+    if (viewerZoomIn) viewerZoomIn.disabled = false;
+    if (viewerStage) {
+      viewerStage.scrollLeft = 0;
+      viewerStage.scrollTop = 0;
+    }
+  }
+
+  function updateFitSize() {
+    if (!viewerImage || !viewerStage || !viewerImage.naturalWidth || !viewerImage.naturalHeight) {
+      fitWidth = 0;
+      fitHeight = 0;
+      return;
+    }
+    const style = getComputedStyle(viewerStage);
+    const availableWidth = Math.max(
+      1,
+      viewerStage.clientWidth - Number.parseFloat(style.paddingLeft || "0") - Number.parseFloat(style.paddingRight || "0")
+    );
+    const availableHeight = Math.max(
+      1,
+      viewerStage.clientHeight - Number.parseFloat(style.paddingTop || "0") - Number.parseFloat(style.paddingBottom || "0")
+    );
+    const scale = Math.min(availableWidth / viewerImage.naturalWidth, availableHeight / viewerImage.naturalHeight);
+    fitWidth = Math.max(1, viewerImage.naturalWidth * scale);
+    fitHeight = Math.max(1, viewerImage.naturalHeight * scale);
+  }
+
+  function setZoom(nextZoom, options = {}) {
+    if (!viewerImage || !viewerStage) return;
+    const anchor = options.anchor || null;
+    let relativeX = 0.5;
+    let relativeY = 0.5;
+    if (anchor && fitWidth > 0) {
+      const rect = viewerImage.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        relativeX = (anchor.x - rect.left) / rect.width;
+        relativeY = (anchor.y - rect.top) / rect.height;
+      }
+    }
+
+    const clamped = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, nextZoom));
+    zoom = Math.abs(clamped - 1) < 0.0005 ? 1 : clamped;
+    applyZoomStyles();
+    updateZoomUi();
+
+    if (zoom <= 1.0005) {
+      dragState = null;
+      if (viewer) viewer.classList.remove("is-dragging");
+    }
+    if (zoom <= 1.0005 || options.resetScroll) {
+      viewerStage.scrollLeft = 0;
+      viewerStage.scrollTop = 0;
+      return;
+    }
+    if (anchor) {
+      const rect = viewerImage.getBoundingClientRect();
+      const desiredLeft = anchor.x - relativeX * rect.width;
+      const desiredTop = anchor.y - relativeY * rect.height;
+      viewerStage.scrollLeft += rect.left - desiredLeft;
+      viewerStage.scrollTop += rect.top - desiredTop;
+    }
+  }
+
   function loadCurrentViewerImage() {
     if (!viewer || !viewerImage) return;
     const card = visibleCards[currentIndex];
@@ -185,7 +345,7 @@
       viewerStatus.hidden = false;
     }
     renderViewerInfo(card);
-    setZoom(0);
+    resetViewerZoom();
     viewerImage.src = original;
   }
 
@@ -215,16 +375,11 @@
   function closeViewer() {
     if (!viewer || !viewerImage) return;
     viewer.hidden = true;
+    document.body.classList.remove("gallery-viewer-open");
     viewerImage.hidden = true;
     viewerImage.removeAttribute("src");
-    viewerImage.style.removeProperty("width");
     if (viewerStatus) viewerStatus.hidden = true;
-    if (viewerZoomReset) viewerZoomReset.textContent = "100%";
-    if (viewerZoomOut) viewerZoomOut.disabled = false;
-    if (viewerZoomIn) viewerZoomIn.disabled = false;
-    zoomIndex = 0;
-    viewer.classList.remove("is-zoomed");
-    document.body.classList.remove("gallery-viewer-open");
+    resetViewerZoom();
     const target = returnFocus;
     returnFocus = null;
     if (target && typeof target.focus === "function") target.focus({ preventScroll: true });
@@ -262,12 +417,15 @@
       viewerImage.hidden = false;
       viewerStatus.hidden = true;
       if (viewerSize) viewerSize.textContent = `${viewerImage.naturalWidth} × ${viewerImage.naturalHeight}`;
+      updateFitSize();
+      setZoom(1, { resetScroll: true });
     });
     viewerImage.addEventListener("error", () => {
       viewerImage.hidden = true;
       viewerStatus.textContent = "原图加载失败，请稍后重试。";
       viewerStatus.hidden = false;
       if (viewerSize) viewerSize.textContent = "加载失败";
+      resetViewerZoom();
     });
   }
 
@@ -283,9 +441,69 @@
     if (viewerClose) viewerClose.addEventListener("click", closeViewer);
     if (viewerPrev) viewerPrev.addEventListener("click", () => navigateViewer(-1));
     if (viewerNext) viewerNext.addEventListener("click", () => navigateViewer(1));
-    if (viewerZoomOut) viewerZoomOut.addEventListener("click", () => setZoom(zoomIndex - 1));
-    if (viewerZoomIn) viewerZoomIn.addEventListener("click", () => setZoom(zoomIndex + 1));
-    if (viewerZoomReset) viewerZoomReset.addEventListener("click", () => setZoom(0));
+    if (viewerZoomOut) {
+      viewerZoomOut.addEventListener("click", () => {
+        if (!viewerStage) return;
+        const rect = viewerStage.getBoundingClientRect();
+        setZoom(zoom / 1.25, { anchor: { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 } });
+      });
+    }
+    if (viewerZoomIn) {
+      viewerZoomIn.addEventListener("click", () => {
+        if (!viewerStage) return;
+        const rect = viewerStage.getBoundingClientRect();
+        setZoom(zoom * 1.25, { anchor: { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 } });
+      });
+    }
+    if (viewerZoomReset) viewerZoomReset.addEventListener("click", () => setZoom(1, { resetScroll: true }));
+
+    if (viewerStage) {
+      viewerStage.addEventListener(
+        "wheel",
+        (event) => {
+          if (!viewer || viewer.hidden || !viewerImage || viewerImage.hidden || !viewerImage.naturalWidth) return;
+          event.preventDefault();
+          const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? viewerStage.clientHeight || 100 : 1;
+          const delta = event.deltaY * unit;
+          const factor = Math.exp(-delta * 0.0015);
+          setZoom(zoom * factor, { anchor: { x: event.clientX, y: event.clientY } });
+        },
+        { passive: false }
+      );
+
+      viewerStage.addEventListener("pointerdown", (event) => {
+        if (!viewer || viewer.hidden || zoom <= 1.0005) return;
+        if (event.button !== 0 || event.target.closest("button, a")) return;
+        event.preventDefault();
+        dragState = {
+          pointerId: event.pointerId,
+          startX: event.clientX,
+          startY: event.clientY,
+          startLeft: viewerStage.scrollLeft,
+          startTop: viewerStage.scrollTop
+        };
+        viewer.classList.add("is-dragging");
+        try {
+          viewerStage.setPointerCapture(event.pointerId);
+        } catch {
+          // 某些环境不支持指针捕获，不影响拖动滚动
+        }
+      });
+      viewerStage.addEventListener("pointermove", (event) => {
+        if (!dragState || event.pointerId !== dragState.pointerId) return;
+        viewerStage.scrollLeft = dragState.startLeft - (event.clientX - dragState.startX);
+        viewerStage.scrollTop = dragState.startTop - (event.clientY - dragState.startY);
+      });
+      const endDrag = (event) => {
+        if (!dragState) return;
+        if (event && typeof event.pointerId === "number" && event.pointerId !== dragState.pointerId) return;
+        dragState = null;
+        if (viewer) viewer.classList.remove("is-dragging");
+      };
+      viewerStage.addEventListener("pointerup", endDrag);
+      viewerStage.addEventListener("pointercancel", endDrag);
+      viewerStage.addEventListener("lostpointercapture", endDrag);
+    }
 
     document.addEventListener("keydown", (event) => {
       if (viewer.hidden) return;
@@ -323,6 +541,20 @@
         }
       }
     });
+  }
+
+  window.addEventListener("resize", () => {
+    scheduleLayout();
+    if (viewer && !viewer.hidden && viewerImage && viewerImage.naturalWidth) {
+      updateFitSize();
+      setZoom(zoom, { resetScroll: true });
+    }
+  });
+  window.addEventListener("load", scheduleLayout);
+  for (const image of page.querySelectorAll(".gallery-card-image img")) {
+    if (image.complete) continue;
+    image.addEventListener("load", scheduleLayout, { once: true });
+    image.addEventListener("error", scheduleLayout, { once: true });
   }
 
   const params = new URLSearchParams(window.location.search);
