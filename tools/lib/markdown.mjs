@@ -25,7 +25,7 @@ function sanitizeUrl(raw, options = {}) {
   return url;
 }
 
-function renderInline(source, allowLinks = true) {
+function renderInline(source, allowLinks = true, options = {}) {
   const tokens = [];
   const addToken = (html) => {
     const index = tokens.length;
@@ -45,13 +45,15 @@ function renderInline(source, allowLinks = true) {
       const url = sanitizeUrl(rawUrl, { image: true });
       const cleanAlt = String(alt ?? "").replace(/\uE000\d+\uE001/g, "");
       if (!url) return escapeHtml(cleanAlt);
+      const resolved = typeof options.resolveImageUrl === "function" ? options.resolveImageUrl(url) : url;
+      const imageUrl = sanitizeUrl(resolved, { image: true }) || url;
       const titleAttr = title ? ` title="${escapeHtml(title)}"` : "";
-      return addToken(`<img src="${escapeHtml(url)}" alt="${escapeHtml(cleanAlt)}" loading="lazy"${titleAttr}>`);
+      return addToken(`<img src="${escapeHtml(imageUrl)}" alt="${escapeHtml(cleanAlt)}" loading="lazy"${titleAttr}>`);
     });
 
     text = text.replace(/\[([^\]]+)\]\(([^)\s]+)(?:\s+"([^"]*)")?\)/g, (whole, label, rawUrl, title) => {
       const url = sanitizeUrl(rawUrl);
-      const labelHtml = renderInline(label, false);
+      const labelHtml = renderInline(label, false, options);
       if (!url) return labelHtml;
       const titleAttr = title ? ` title="${escapeHtml(title)}"` : "";
       const external = /^https?:\/\//i.test(url) ? ' target="_blank" rel="noopener noreferrer"' : "";
@@ -140,7 +142,7 @@ function alignmentFor(cell) {
   return "";
 }
 
-function renderTable(lines, start) {
+function renderTable(lines, start, options = {}) {
   const header = splitTableRow(lines[start]);
   const separators = splitTableRow(lines[start + 1]);
   const columns = header.length;
@@ -154,7 +156,7 @@ function renderTable(lines, start) {
 
   const cellHtml = (tag, content, index) => {
     const align = alignments[index] ? ` style="text-align:${alignments[index]}"` : "";
-    return `<${tag}${align}>${renderInline(content ?? "")}</${tag}>`;
+    return `<${tag}${align}>${renderInline(content ?? "", true, options)}</${tag}>`;
   };
 
   const thead = `<thead><tr>${header.map((cell, index) => cellHtml("th", cell, index)).join("")}</tr></thead>`;
@@ -191,7 +193,7 @@ function dedentLine(line, columns) {
   return line.slice(index);
 }
 
-function renderList(lines, start) {
+function renderList(lines, start, options = {}) {
   const first = matchListItem(lines[start]);
   const baseIndent = first.indent;
   const ordered = first.ordered;
@@ -259,7 +261,7 @@ function renderList(lines, start) {
 
   const tag = ordered ? "ol" : "ul";
   const itemsHtml = items
-    .map((contentLines) => `<li>${contentLines.length === 1 ? renderInline(contentLines[0]) : renderBlocks(contentLines)}</li>`)
+    .map((contentLines) => `<li>${contentLines.length === 1 ? renderInline(contentLines[0], true, options) : renderBlocks(contentLines, options)}</li>`)
     .join("");
   return { html: `<${tag}>${itemsHtml}</${tag}>`, next: i };
 }
@@ -276,7 +278,7 @@ function startsBlock(lines, index) {
   return false;
 }
 
-function renderBlocks(lines) {
+function renderBlocks(lines, options = {}) {
   const out = [];
   let i = 0;
 
@@ -308,7 +310,7 @@ function renderBlocks(lines) {
     const heading = line.match(/^ {0,3}(#{1,6})[ \t]+(.*?)[ \t]*$/);
     if (heading) {
       const level = heading[1].length;
-      out.push(`<h${level}>${renderInline(heading[2])}</h${level}>`);
+      out.push(`<h${level}>${renderInline(heading[2], true, options)}</h${level}>`);
       i += 1;
       continue;
     }
@@ -325,19 +327,19 @@ function renderBlocks(lines) {
         quoted.push(lines[i].replace(/^ {0,3}>[ \t]?/, ""));
         i += 1;
       }
-      out.push(`<blockquote>${renderBlocks(quoted)}</blockquote>`);
+      out.push(`<blockquote>${renderBlocks(quoted, options)}</blockquote>`);
       continue;
     }
 
     if (line.includes("|") && i + 1 < lines.length && isTableSeparator(lines[i + 1])) {
-      const table = renderTable(lines, i);
+      const table = renderTable(lines, i, options);
       out.push(table.html);
       i = table.next;
       continue;
     }
 
     if (matchListItem(line)) {
-      const list = renderList(lines, i);
+      const list = renderList(lines, i, options);
       out.push(list.html);
       i = list.next;
       continue;
@@ -349,15 +351,15 @@ function renderBlocks(lines) {
       paragraph.push(lines[i].trim());
       i += 1;
     }
-    out.push(`<p>${renderInline(paragraph.join("\n"))}</p>`);
+    out.push(`<p>${renderInline(paragraph.join("\n"), true, options)}</p>`);
   }
 
   return out.join("\n");
 }
 
-export function renderMarkdown(markdown) {
+export function renderMarkdown(markdown, options = {}) {
   const normalized = String(markdown ?? "").replace(/\r\n?/g, "\n");
-  return renderBlocks(normalized.split("\n"));
+  return renderBlocks(normalized.split("\n"), options);
 }
 
 export function markdownToPlainText(markdown) {

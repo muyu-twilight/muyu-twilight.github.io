@@ -88,6 +88,31 @@ function safeGalleryImage(raw) {
   return "";
 }
 
+export function buildGalleryThumbMap(gallery) {
+  const map = new Map();
+  const photos = Array.isArray(gallery?.photos) ? gallery.photos : [];
+  for (const photo of photos) {
+    const url = safeGalleryImage(photo?.url);
+    const thumb = safeGalleryImage(photo?.thumb);
+    if (url && thumb && thumb !== url) map.set(url, thumb);
+  }
+  return map;
+}
+
+function displayImageUrl(url, thumbMap) {
+  const value = String(url ?? "").trim();
+  if (!value) return "";
+  return thumbMap && thumbMap.has(value) ? thumbMap.get(value) : value;
+}
+
+function renderContentWithThumbs(markdown, ctx) {
+  const thumbMap = ctx?.galleryThumbs;
+  if (!thumbMap || !thumbMap.size) return renderMarkdown(markdown);
+  return renderMarkdown(markdown, {
+    resolveImageUrl: (url) => displayImageUrl(url, thumbMap)
+  });
+}
+
 function safeDirName(term) {
   let name = String(term)
     .normalize("NFC")
@@ -208,6 +233,7 @@ function taxonomyLink(term, taxonomy, ctx, { link = true } = {}) {
 function renderArticle(post, ctx, options = {}) {
   const links = options.links !== false;
   const cover = safeCover(post.cover);
+  const coverSrc = displayImageUrl(cover, ctx?.galleryThumbs);
   const category = post.category
     ? `<span class="meta-sep">·</span> ${taxonomyLink(post.category, ctx?.categories, ctx, { link: links })}`
     : "";
@@ -229,10 +255,10 @@ function renderArticle(post, ctx, options = {}) {
   </header>
   ${
     cover
-      ? `<figure class="post-cover"><img src="${escapeHtml(cover)}" alt="${escapeHtml(post.title)} 封面"></figure>`
+      ? `<figure class="post-cover"><img src="${escapeHtml(coverSrc)}" alt="${escapeHtml(post.title)} 封面"></figure>`
       : ""
   }
-  <div class="prose">${renderMarkdown(post.content)}</div>
+  <div class="prose">${renderContentWithThumbs(post.content, ctx)}</div>
 </article>`;
 }
 
@@ -244,6 +270,7 @@ function renderPostCards(posts, ctx) {
   return `<div class="post-list">${posts
     .map((post) => {
       const cover = safeCover(post.cover);
+      const coverSrc = displayImageUrl(cover, ctx?.galleryThumbs);
       const href = `/posts/${encodeURIComponent(post.slug)}/`;
       const category = post.category
         ? `<span class="meta-sep">·</span> ${taxonomyLink(post.category, ctx.categories, ctx)}`
@@ -257,7 +284,7 @@ function renderPostCards(posts, ctx) {
       const tagsHtml = tags ? `\n    ${tags}` : "";
       return `<article class="post-card${cover ? " has-cover" : ""}">${
         cover
-          ? `\n  <a class="post-card-cover" href="${href}" aria-label="${escapeHtml(post.title)}"><img src="${escapeHtml(cover)}" alt="" loading="lazy"></a>`
+          ? `\n  <a class="post-card-cover" href="${href}" aria-label="${escapeHtml(post.title)}"><img src="${escapeHtml(coverSrc)}" alt="" loading="lazy"></a>`
           : ""
       }
   <div class="post-card-body">
@@ -1077,7 +1104,7 @@ export async function buildSite() {
   const friendsConfig = await loadFriendsConfig();
   const gallery = await loadGalleryConfig();
   const { posts } = await listEntries();
-  const ctx = { ...buildTaxonomies(posts), posts };
+  const ctx = { ...buildTaxonomies(posts), posts, galleryThumbs: buildGalleryThumbMap(gallery) };
 
   const staging = path.join(ROOT, `.docs-staging-${process.pid}-${Date.now()}`);
   const backup = path.join(ROOT, `.docs-backup-${process.pid}-${Date.now()}`);
@@ -1233,8 +1260,8 @@ function previewShell(site, contentHtml) {
 </html>`;
 }
 
-export function renderPostPreview(post, site) {
-  return previewShell(site, renderArticle(post, null, { links: false }));
+export function renderPostPreview(post, site, galleryThumbs = new Map()) {
+  return previewShell(site, renderArticle(post, { galleryThumbs }, { links: false }));
 }
 
 export function renderAboutPreview(content, site) {

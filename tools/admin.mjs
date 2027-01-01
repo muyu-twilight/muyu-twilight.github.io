@@ -22,11 +22,11 @@ import {
   saveGalleryPhoto,
   stageGalleryPhoto
 } from "./lib/actions.mjs";
-import { loadSiteConfig } from "./lib/config.mjs";
+import { loadGalleryConfig, loadSiteConfig } from "./lib/config.mjs";
 import { AppError } from "./lib/errors.mjs";
 import { normalizePostInput } from "./lib/post.mjs";
 import { ADMIN_DIR, ASSETS_DIR, DOCS_DIR, UPLOADS_DIR } from "./lib/paths.mjs";
-import { renderAboutPreview, renderPostPreview } from "./lib/site.mjs";
+import { buildGalleryThumbMap, renderAboutPreview, renderPostPreview } from "./lib/site.mjs";
 
 const DEFAULT_PORT = 4400;
 const MAX_JSON_BYTES = 4 * 1024 * 1024;
@@ -329,7 +329,8 @@ async function handleApiPost(req, res, pathname) {
         return;
       }
       const post = normalizePostInput(body, { requireContent: false });
-      const html = renderPostPreview(post, site);
+      const gallery = await loadGalleryConfig();
+      const html = renderPostPreview(post, site, buildGalleryThumbMap(gallery));
       sendJson(res, 200, { ok: true, html });
       return;
     }
