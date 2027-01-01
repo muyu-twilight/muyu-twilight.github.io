@@ -6,6 +6,9 @@ content/drafts/
 # 上传的图片默认不跟踪，只有被已发布文章引用时，发布工具才会强制加入本次提交
 content/uploads/
 
+# 本地交接文档只留在当前机器，不进入 Git
+/HANDOFF.md
+
 # 构建过程中的临时目录
 .docs-staging-*/
 .docs-backup-*/
