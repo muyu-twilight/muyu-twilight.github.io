@@ -13,6 +13,7 @@ import {
   listEntries,
   normalizePostInput,
   normalizeSlugInput,
+  parseTags,
   postExists,
   postFilePath,
   readPostFile,
@@ -472,13 +473,27 @@ function normalizeGalleryImageUrl(value) {
   throw new AppError("图片地址需为 /uploads/ 开头的本地上传地址，或 http(s) 外链");
 }
 
+function normalizeGalleryThumbUrl(value, originalUrl) {
+  const url = String(value ?? "").trim();
+  if (!url || url === originalUrl) return "";
+  if (url.length > 500) throw new AppError("缩略图地址最多 500 个字符");
+  if (/[\u0000-\u001f\u007f\s]/.test(url)) throw new AppError("缩略图地址不能包含空白或控制字符");
+  if (url.startsWith("/uploads/") && !url.includes("..")) {
+    const uploadsRoot = path.resolve(UPLOADS_DIR);
+    const source = path.resolve(uploadsRoot, url.slice("/uploads/".length));
+    if (!source.startsWith(`${uploadsRoot}${path.sep}`) || !existsSync(source)) {
+      throw new AppError("找不到这张缩略图，请重新上传图片");
+    }
+    return url;
+  }
+  throw new AppError("缩略图地址需为 /uploads/ 开头的本地上传地址");
+}
+
 function normalizeGalleryPhotoInput(input = {}) {
   const url = normalizeGalleryImageUrl(input.url);
+  const thumb = normalizeGalleryThumbUrl(input.thumb, url);
   const category = normalizeGalleryCategoryName(input.category);
-
-  const title = String(input.title ?? "").trim();
-  if (title.length > 80) throw new AppError("图片标题最多 80 个字符");
-  if (/[\r\n]/.test(title)) throw new AppError("图片标题不能换行");
+  const tags = parseTags(input.tags);
 
   const description = String(input.description ?? "").replace(/\r\n?/g, "\n").trim();
   if (description.length > 300) throw new AppError("图片描述最多 300 个字符");
@@ -486,7 +501,16 @@ function normalizeGalleryPhotoInput(input = {}) {
   const date = String(input.date ?? "").trim();
   if (date && !isValidDate(date)) throw new AppError("请填写正确的图片日期（格式：YYYY-MM-DD）");
 
-  return { url, title, description, category, date };
+  return { url, thumb, description, tags, category, date };
+}
+
+function galleryPhotoLabel(photo = {}) {
+  const tags = Array.isArray(photo.tags) ? photo.tags : [];
+  if (tags.length) {
+    const label = tags.slice(0, 3).join("、");
+    return tags.length > 3 ? `${label}…` : label;
+  }
+  return photo.category || "未命名图片";
 }
 
 async function writeGalleryConfig(config) {
@@ -655,7 +679,7 @@ export async function saveGalleryPhoto(input = {}) {
   }
 
   const editing = editingIndex !== null;
-  const displayName = fields.title || "未命名图片";
+  const displayName = galleryPhotoLabel(fields);
   const git = await stageCommitAndPush({
     paths: ["content/gallery.json", "docs"],
     forcePaths: referencedUploadPaths(build),
@@ -700,7 +724,7 @@ export async function deleteGalleryPhoto(input = {}) {
     throw await wrapBuildError(error);
   }
 
-  const displayName = removed.title || "未命名图片";
+  const displayName = galleryPhotoLabel(removed);
   const git = await stageCommitAndPush({
     paths: ["content/gallery.json", "docs"],
     forcePaths: referencedUploadPaths(build),

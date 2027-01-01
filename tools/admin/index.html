@@ -165,7 +165,7 @@
         <div class="section-title">
           <h2 id="gallery-photo-form-heading">添加图片</h2>
         </div>
-        <p class="section-note">支持 PNG / JPG / GIF / WebP，单张不超过 10 MB。图片上传后先保存在本机，保存图片信息时才会随图库一起推送。</p>
+        <p class="section-note">支持 PNG / JPG / GIF / WebP，单张不超过 20 MB。上传时会自动生成缩略图；图片先保存在本机，保存图片信息时才会随图库一起推送。</p>
         <form id="gallery-photo-form" class="gallery-photo-form" novalidate>
           <div class="form-row two">
             <label class="field">
@@ -175,21 +175,23 @@
                 <button type="button" id="gallery-upload-btn" class="btn ghost">上传图片</button>
                 <input type="file" id="gallery-file" accept="image/png,image/jpeg,image/gif,image/webp" hidden>
               </div>
-              <span class="help">可以直接填写已上传图片的 /uploads/ 路径或 http(s) 外链。</span>
+              <span class="help">可以直接填写 /uploads/ 路径或 http(s) 外链；本地图片会在保存时补生成缩略图，http(s) 外链会直接显示原图。</span>
             </label>
             <label class="field">
               <span class="field-label">分类 <em>*</em></span>
               <select id="gallery-category"></select>
             </label>
           </div>
+          <input id="gallery-thumb" type="hidden">
           <div id="gallery-preview-wrap" class="gallery-preview-wrap" hidden>
             <img id="gallery-preview" alt="图片预览">
             <span class="gallery-preview-note">图片预览</span>
           </div>
           <div class="form-row two">
             <label class="field">
-              <span class="field-label">标题</span>
-              <input id="gallery-title" type="text" maxlength="80" placeholder="可选，显示在图片下方" autocomplete="off">
+              <span class="field-label">标签</span>
+              <input id="gallery-tags" type="text" placeholder="用逗号分隔，例如：风景, 日落" autocomplete="off">
+              <span class="help">最多 30 个；公开图库可按标签继续筛选。</span>
             </label>
             <label class="field">
               <span class="field-label">日期</span>

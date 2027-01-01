@@ -27,6 +27,7 @@ import { renderAboutPreview, renderPostPreview } from "./lib/site.mjs";
 const DEFAULT_PORT = 4400;
 const MAX_JSON_BYTES = 4 * 1024 * 1024;
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
+const MAX_GALLERY_IMAGE_BYTES = 20 * 1024 * 1024;
 const MIME_TYPES = {
   ".html": "text/html; charset=utf-8",
   ".css": "text/css; charset=utf-8",
@@ -202,14 +203,17 @@ function detectImage(buffer) {
   return null;
 }
 
-async function handleUpload(req, res) {
+async function handleUpload(req, res, options = {}) {
+  const maxBytes = options.maxBytes || MAX_IMAGE_BYTES;
+  const limitMessage = options.limitMessage || "图片不能超过 10 MB";
+  const thumbnail = options.thumbnail === true;
   const length = Number(req.headers["content-length"] || 0);
-  if (length > MAX_IMAGE_BYTES) {
-    throw new AppError("图片不能超过 10 MB", { status: 413 });
+  if (length > maxBytes) {
+    throw new AppError(limitMessage, { status: 413 });
   }
-  const buffer = await readBody(req, MAX_IMAGE_BYTES);
+  const buffer = await readBody(req, maxBytes);
   if (!buffer.length) throw new AppError("没有收到图片内容");
-  if (buffer.length > MAX_IMAGE_BYTES) throw new AppError("图片不能超过 10 MB", { status: 413 });
+  if (buffer.length > maxBytes) throw new AppError(limitMessage, { status: 413 });
 
   const extension = detectImage(buffer);
   if (!extension) {
@@ -219,7 +223,7 @@ async function handleUpload(req, res) {
   const now = new Date();
   const year = String(now.getFullYear());
   const month = String(now.getMonth() + 1).padStart(2, "0");
-  const fileName = `${crypto.randomBytes(8).toString("hex")}.${extension}`;
+  const fileName = `${crypto.randomBytes(8).toString("hex")}${thumbnail ? ".thumb" : ""}.${extension}`;
   const directory = path.join(UPLOADS_DIR, year, month);
   await mkdir(directory, { recursive: true });
   await writeFile(path.join(directory, fileName), buffer);
@@ -236,7 +240,9 @@ async function handleUpload(req, res) {
     url: `/uploads/${year}/${month}/${fileName}`,
     name: originalName,
     size: buffer.length,
-    message: "图片已上传到本机。发布内容后才会随内容一起推送到远端。"
+    message: thumbnail
+      ? "缩略图已上传到本机。"
+      : options.message || "图片已上传到本机。发布内容后才会随内容一起推送到远端。"
   };
 }
 
@@ -279,6 +285,17 @@ async function handleApiPost(req, res, pathname) {
 
   if (pathname === "/api/upload") {
     const result = await handleUpload(req, res);
+    sendJson(res, 200, result);
+    return;
+  }
+  if (pathname === "/api/gallery/upload") {
+    const thumbnail = String(req.headers["x-upload-purpose"] || "").toLowerCase() === "thumbnail";
+    const result = await handleUpload(req, res, {
+      maxBytes: MAX_GALLERY_IMAGE_BYTES,
+      limitMessage: "图库图片不能超过 20 MB",
+      thumbnail,
+      message: "图库原图已上传到本机。保存图片信息后才会推送到远端。"
+    });
     sendJson(res, 200, result);
     return;
   }

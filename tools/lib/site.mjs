@@ -415,8 +415,8 @@ function renderArchiveJump(groups, selected) {
     })
     .join("\n      ");
 
-  return `<details class="archive-jump" open>
-    <summary class="archive-jump-summary"><span>快捷跳转日期</span><span class="archive-caret" aria-hidden="true"></span></summary>
+  return `<details class="archive-jump">
+    <summary class="archive-jump-summary"><span>拾光导航</span><span class="archive-caret" aria-hidden="true"></span></summary>
     <div class="archive-jump-body">
       ${yearsHtml || '<p class="archive-jump-empty">还没有可跳转的年月。</p>'}
     </div>
@@ -501,11 +501,25 @@ function renderGalleryPage(gallery, site) {
     if (!groups.has(photo.category)) groups.set(photo.category, []);
     groups.get(photo.category).push(photo);
   }
-  const visibleGroups = [...groups.entries()].filter(([, items]) => items.length > 0);
+  const visibleGroups = [...groups.entries()]
+    .map(([category, items]) => [
+      category,
+      items
+        .map((photo) => {
+          const originalUrl = safeGalleryImage(photo.url);
+          if (!originalUrl) return null;
+          const thumbUrl = safeGalleryImage(photo.thumb) || originalUrl;
+          const tags = Array.isArray(photo.tags) ? photo.tags.map((tag) => String(tag)).filter(Boolean) : [];
+          return { ...photo, originalUrl, thumbUrl, tags };
+        })
+        .filter(Boolean)
+    ])
+    .filter(([, items]) => items.length > 0);
+  const totalVisible = visibleGroups.reduce((total, [, items]) => total + items.length, 0);
 
   const filtersHtml = visibleGroups.length
     ? `<div class="gallery-filters" role="group" aria-label="按分类筛选">
-    <button type="button" class="gallery-filter is-active" data-gallery-filter="all" aria-pressed="true">全部 <span>${photos.length}</span></button>
+    <button type="button" class="gallery-filter is-active" data-gallery-filter="all" aria-pressed="true">全部 <span>${totalVisible}</span></button>
     ${visibleGroups
       .map(
         ([category, items]) =>
@@ -519,17 +533,21 @@ function renderGalleryPage(gallery, site) {
     .map(([category, items]) => {
       const cards = items
         .map((photo) => {
-          const url = safeGalleryImage(photo.url);
-          if (!url) return "";
-          const title = photo.title || "";
-          const alt = title || `${category} 图库图片`;
+          const alt = photo.tags.length ? `${photo.tags.join("、")} · ${category} 图库图片` : `${category} 图库图片`;
+          const ariaLabel = photo.tags.length ? `查看原图：${photo.tags.join("、")}` : "查看原图";
           const captionParts = [];
-          if (title) captionParts.push(`<span class="gallery-card-title">${escapeHtml(title)}</span>`);
+          if (photo.tags.length) {
+            captionParts.push(
+              `<span class="gallery-card-tags">${photo.tags
+                .map((tag) => `<span class="gallery-tag">${escapeHtml(tag)}</span>`)
+                .join("")}</span>`
+            );
+          }
           if (photo.description) captionParts.push(`<span class="gallery-card-desc">${escapeHtml(photo.description)}</span>`);
           if (photo.date) captionParts.push(`<time class="gallery-card-date" datetime="${escapeHtml(photo.date)}">${escapeHtml(photo.date)}</time>`);
-          return `<figure class="gallery-card">
-        <a class="gallery-card-image" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer" aria-label="查看大图：${escapeHtml(alt)}">
-          <img src="${escapeHtml(url)}" alt="${escapeHtml(alt)}" loading="lazy">
+          return `<figure class="gallery-card" data-gallery-category="${escapeHtml(category)}" data-gallery-tags="${escapeHtml(JSON.stringify(photo.tags))}">
+        <a class="gallery-card-image" href="${escapeHtml(photo.originalUrl)}" target="_blank" rel="noopener noreferrer" data-gallery-lightbox aria-label="${escapeHtml(ariaLabel)}">
+          <img src="${escapeHtml(photo.thumbUrl)}" alt="${escapeHtml(alt)}" loading="lazy" decoding="async">
         </a>
         ${captionParts.length ? `<figcaption class="gallery-caption">${captionParts.join("\n          ")}</figcaption>` : ""}
       </figure>`;
@@ -537,7 +555,7 @@ function renderGalleryPage(gallery, site) {
         .filter(Boolean)
         .join("\n      ");
       return `<section class="gallery-section" data-gallery-category="${escapeHtml(category)}" data-gallery-count="${items.length}">
-    <div class="section-heading"><h2>${escapeHtml(category)}</h2><span>${items.length} 张</span></div>
+    <div class="section-heading"><h2>${escapeHtml(category)}</h2><span class="gallery-section-count">${items.length} 张</span></div>
     <div class="gallery-grid">
       ${cards}
     </div>
@@ -549,13 +567,27 @@ function renderGalleryPage(gallery, site) {
   <header class="page-head">
     <p class="page-kicker">Gallery</p>
     <h1>图库</h1>
-    <p>按分类整理，共 ${photos.length} 张图片。</p>
+    <p>按分类整理，共 ${totalVisible} 张图片。</p>
   </header>
   ${
     visibleGroups.length
       ? `${filtersHtml}
+  <div class="gallery-tag-filters" id="gallery-tag-filters" role="group" aria-label="按标签筛选" hidden></div>
   <div class="gallery-sections" id="gallery-sections">
   ${sectionsHtml}
+  </div>
+  <div class="gallery-lightbox" id="gallery-lightbox" hidden>
+    <div class="gallery-lightbox-backdrop" data-gallery-lightbox-close></div>
+    <section class="gallery-lightbox-panel" role="dialog" aria-modal="true" aria-labelledby="gallery-lightbox-title">
+      <header class="gallery-lightbox-head">
+        <span id="gallery-lightbox-title">查看原图</span>
+        <button type="button" class="gallery-lightbox-close" id="gallery-lightbox-close" data-gallery-lightbox-close>关闭</button>
+      </header>
+      <div class="gallery-lightbox-stage">
+        <img id="gallery-lightbox-image" alt="" hidden>
+        <p class="gallery-lightbox-status" id="gallery-lightbox-status" role="status">正在加载原图…</p>
+      </div>
+    </section>
   </div>`
       : '<p class="empty">图库里还没有图片。</p>'
   }
@@ -564,7 +596,7 @@ function renderGalleryPage(gallery, site) {
   return layout({
     site,
     title: "图库",
-    description: `全部图片按分类整理，共 ${photos.length} 张。`,
+    description: `全部图片按分类整理，共 ${totalVisible} 张。`,
     canonicalPath: "/gallery/",
     active: "gallery",
     body
@@ -1059,6 +1091,8 @@ export async function buildSite() {
     for (const photo of gallery.photos) {
       const galleryImage = safeGalleryImage(photo.url);
       if (galleryImage.startsWith("/uploads/")) uploadRefs.add(galleryImage);
+      const galleryThumb = safeGalleryImage(photo.thumb);
+      if (galleryThumb.startsWith("/uploads/")) uploadRefs.add(galleryThumb);
     }
 
     for (const ref of uploadRefs) {

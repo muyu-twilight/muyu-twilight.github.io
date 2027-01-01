@@ -45,12 +45,13 @@ const els = {
   galleryPhotoFormHeading: $("gallery-photo-form-heading"),
   galleryPhotoForm: $("gallery-photo-form"),
   galleryUrl: $("gallery-url"),
+  galleryThumb: $("gallery-thumb"),
   galleryUploadBtn: $("gallery-upload-btn"),
   galleryFile: $("gallery-file"),
   galleryCategory: $("gallery-category"),
   galleryPreviewWrap: $("gallery-preview-wrap"),
   galleryPreview: $("gallery-preview"),
-  galleryTitle: $("gallery-title"),
+  galleryTags: $("gallery-tags"),
   galleryDate: $("gallery-date"),
   galleryDescription: $("gallery-description"),
   gallerySubmit: $("gallery-submit"),
@@ -97,6 +98,8 @@ const state = {
 
 const ALLOWED_IMAGE_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"];
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
+const MAX_GALLERY_IMAGE_BYTES = 20 * 1024 * 1024;
+const THUMBNAIL_MAX_SIZE = 720;
 
 function escapeHtml(value) {
   return String(value ?? "").replace(/[&<>"']/g, (char) => {
@@ -271,14 +274,15 @@ async function apiJson(pathname, payload) {
   return data || {};
 }
 
-async function uploadImage(file) {
+async function uploadBinary(pathname, file, extraHeaders = {}) {
   let response;
   try {
-    response = await fetch("/api/upload", {
+    response = await fetch(pathname, {
       method: "POST",
       headers: {
         "Content-Type": file.type,
-        "X-File-Name": encodeURIComponent(file.name || "image")
+        "X-File-Name": encodeURIComponent(file.name || "image"),
+        ...extraHeaders
       },
       body: file
     });
@@ -300,6 +304,57 @@ async function uploadImage(file) {
     throw error;
   }
   return data;
+}
+
+function uploadImage(file) {
+  return uploadBinary("/api/upload", file);
+}
+
+function uploadGalleryImage(file, options = {}) {
+  const headers = options.thumbnail ? { "X-Upload-Purpose": "thumbnail" } : {};
+  return uploadBinary("/api/gallery/upload", file, headers);
+}
+
+async function createGalleryThumbnail(file) {
+  const objectUrl = URL.createObjectURL(file);
+  try {
+    const image = await new Promise((resolve, reject) => {
+      const element = new Image();
+      element.onload = () => resolve(element);
+      element.onerror = () => reject(new Error("无法读取图片"));
+      element.src = objectUrl;
+    });
+    const sourceWidth = image.naturalWidth || image.width;
+    const sourceHeight = image.naturalHeight || image.height;
+    if (!sourceWidth || !sourceHeight) return null;
+
+    const scale = Math.min(1, THUMBNAIL_MAX_SIZE / Math.max(sourceWidth, sourceHeight));
+    const width = Math.max(1, Math.round(sourceWidth * scale));
+    const height = Math.max(1, Math.round(sourceHeight * scale));
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    const context = canvas.getContext("2d");
+    if (!context) return null;
+    context.imageSmoothingEnabled = true;
+    context.imageSmoothingQuality = "high";
+    context.drawImage(image, 0, 0, width, height);
+
+    const webp = await new Promise((resolve) => canvas.toBlob(resolve, "image/webp", 0.82));
+    if (webp) return webp;
+
+    const fallback = document.createElement("canvas");
+    fallback.width = width;
+    fallback.height = height;
+    const fallbackContext = fallback.getContext("2d");
+    if (!fallbackContext) return null;
+    fallbackContext.fillStyle = "#ffffff";
+    fallbackContext.fillRect(0, 0, width, height);
+    fallbackContext.drawImage(image, 0, 0, width, height);
+    return new Promise((resolve) => fallback.toBlob(resolve, "image/jpeg", 0.82));
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
 }
 
 function renderRepoInfo(repo) {
@@ -450,22 +505,29 @@ function renderGalleryPhotoList(gallery) {
   els.galleryAdminList.innerHTML = photos.length
     ? photos
         .map((photo, index) => {
-          const url = safeGalleryImageUrl(photo.url);
-          const title = photo.title || "未命名图片";
+          const originalUrl = safeGalleryImageUrl(photo.url);
+          const thumbUrl = safeGalleryImageUrl(photo.thumb) || originalUrl;
+          const tags = Array.isArray(photo.tags) ? photo.tags.map((tag) => String(tag)).filter(Boolean) : [];
+          const tagsHtml = tags.length
+            ? `<span class="gallery-admin-tags">${tags
+                .map((tag) => `<span class="gallery-admin-tag">${escapeHtml(tag)}</span>`)
+                .join("")}</span>`
+            : '<span class="gallery-admin-untagged">未加标签</span>';
           const description = String(photo.description || "").replace(/\s+/g, " ");
           const meta = [photo.date || "", description].filter(Boolean).map(escapeHtml).join(" · ");
+          const thumbHtml = thumbUrl
+            ? originalUrl
+              ? `<a class="gallery-admin-thumb-link" href="${escapeHtml(originalUrl)}" target="_blank" rel="noopener noreferrer" aria-label="查看原图"><img class="gallery-admin-thumb" src="${escapeHtml(thumbUrl)}" alt="" loading="lazy"></a>`
+              : `<img class="gallery-admin-thumb" src="${escapeHtml(thumbUrl)}" alt="" loading="lazy">`
+            : '<span class="gallery-admin-thumb gallery-admin-thumb-empty" aria-hidden="true">图</span>';
           return `<article class="gallery-admin-item">
-  ${
-    url
-      ? `<a class="gallery-admin-thumb-link" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer" aria-label="查看原图：${escapeHtml(title)}"><img class="gallery-admin-thumb" src="${escapeHtml(url)}" alt="" loading="lazy"></a>`
-      : '<span class="gallery-admin-thumb gallery-admin-thumb-empty" aria-hidden="true">图</span>'
-  }
+  ${thumbHtml}
   <div class="manage-main">
-    <div class="manage-title">${escapeHtml(title)} <span class="gallery-admin-badge">${escapeHtml(photo.category || "未分类")}</span></div>
+    <div class="manage-title">${tagsHtml} <span class="gallery-admin-badge">${escapeHtml(photo.category || "未分类")}</span></div>
     <div class="manage-meta">${meta}</div>
   </div>
   <div class="manage-actions">
-    ${url ? `<a class="btn ghost small" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">查看原图</a>` : ""}
+    ${originalUrl ? `<a class="btn ghost small" href="${escapeHtml(originalUrl)}" target="_blank" rel="noopener noreferrer">查看原图</a>` : ""}
     <button type="button" class="btn ghost small" data-gallery-action="edit" data-index="${index}">编辑</button>
     <button type="button" class="btn danger small" data-gallery-action="delete" data-index="${index}">删除</button>
   </div>
@@ -910,8 +972,17 @@ function applyGalleryPhotoMode() {
   els.galleryCancelEdit.hidden = !editing;
 }
 
+function galleryPhotoLabel(photo = {}) {
+  const tags = Array.isArray(photo.tags) ? photo.tags.map((tag) => String(tag)).filter(Boolean) : [];
+  if (tags.length) {
+    const label = tags.slice(0, 3).join("、");
+    return tags.length > 3 ? `${label}…` : label;
+  }
+  return photo.category || "未命名图片";
+}
+
 function updateGalleryPreview() {
-  const url = safeGalleryImageUrl(els.galleryUrl.value);
+  const url = safeGalleryImageUrl(els.galleryThumb.value) || safeGalleryImageUrl(els.galleryUrl.value);
   if (!url) {
     els.galleryPreview.removeAttribute("src");
     els.galleryPreviewWrap.hidden = true;
@@ -926,6 +997,7 @@ function resetGalleryPhotoForm() {
   els.galleryPhotoForm.reset();
   els.galleryDate.value = todayLocal();
   els.galleryFile.value = "";
+  els.galleryThumb.value = "";
   els.galleryPreview.removeAttribute("src");
   els.galleryPreviewWrap.hidden = true;
   applyGalleryPhotoMode();
@@ -1039,7 +1111,8 @@ function loadGalleryPhoto(index) {
 
   state.galleryPhotoEditingIndex = index;
   els.galleryUrl.value = photo.url || "";
-  els.galleryTitle.value = photo.title || "";
+  els.galleryThumb.value = photo.thumb || "";
+  els.galleryTags.value = (Array.isArray(photo.tags) ? photo.tags : []).join(", ");
   els.galleryDescription.value = photo.description || "";
   els.galleryDate.value = photo.date || "";
   applyGalleryPhotoMode();
@@ -1048,7 +1121,7 @@ function loadGalleryPhoto(index) {
   updateGalleryPreview();
   switchTab("gallery");
   els.galleryPhotoForm.scrollIntoView({ behavior: "smooth", block: "start" });
-  els.galleryTitle.focus({ preventScroll: true });
+  els.galleryTags.focus({ preventScroll: true });
 }
 
 function handleGalleryPhotoCancel() {
@@ -1062,8 +1135,9 @@ async function handleGalleryPhotoSubmit(event) {
   if (state.busy) return;
   const payload = {
     url: els.galleryUrl.value.trim(),
-    title: els.galleryTitle.value.trim(),
+    thumb: els.galleryThumb.value.trim(),
     description: els.galleryDescription.value.trim(),
+    tags: parseTagInput(els.galleryTags.value),
     category: els.galleryCategory.value,
     date: els.galleryDate.value,
     originalIndex: Number.isInteger(state.galleryPhotoEditingIndex) ? state.galleryPhotoEditingIndex : ""
@@ -1087,6 +1161,21 @@ async function handleGalleryPhotoSubmit(event) {
 
   setBusy(true, editing ? "正在保存图片修改并推送到 GitHub…" : "正在添加图库图片并推送到 GitHub…");
   try {
+    if (!payload.thumb && payload.url.startsWith("/uploads/")) {
+      try {
+        const imageResponse = await fetch(payload.url);
+        if (imageResponse.ok) {
+          const thumbnail = await createGalleryThumbnail(await imageResponse.blob());
+          if (thumbnail) {
+            const thumbResult = await uploadGalleryImage(thumbnail, { thumbnail: true });
+            payload.thumb = thumbResult.url || "";
+            els.galleryThumb.value = payload.thumb;
+          }
+        }
+      } catch {
+        // 缩略图生成失败时继续保存原图，公开页会回退到原图
+      }
+    }
     const result = await apiJson("/api/gallery", payload);
     resetGalleryPhotoForm();
     showNotice({
@@ -1123,8 +1212,8 @@ async function handleDeleteGalleryPhoto(index) {
     quietRefresh();
     return;
   }
-  const title = photo.title || "未命名图片";
-  const message = `确定删除图库图片「${title}」吗？\n\n这会重新生成图库页并自动 commit + push，操作不可撤销。本机 uploads 中的原图会保留。`;
+  const label = galleryPhotoLabel(photo);
+  const message = `确定删除图库图片「${label}」吗？\n\n这会重新生成图库页并自动 commit + push，操作不可撤销。本机 uploads 中的原图会保留。`;
   if (!window.confirm(message)) return;
 
   setBusy(true, "正在删除图库图片并推送到 GitHub…");
@@ -1156,21 +1245,34 @@ async function handleGalleryFilePicked(file) {
     els.galleryFile.value = "";
     return;
   }
-  if (file.size > MAX_IMAGE_BYTES) {
-    showNotice({ title: "图片太大了", message: "单张图片不能超过 10 MB，请压缩后再上传。", type: "error" });
+  if (file.size > MAX_GALLERY_IMAGE_BYTES) {
+    showNotice({ title: "图片太大了", message: "单张图库图片不能超过 20 MB，请压缩后再上传。", type: "error" });
     els.galleryFile.value = "";
     return;
   }
 
-  setBusy(true, "正在上传图片…");
+  setBusy(true, "正在处理图片并生成缩略图…");
   try {
-    const result = await uploadImage(file);
+    const result = await uploadGalleryImage(file);
+    let thumbUrl = "";
+    try {
+      const thumbnail = await createGalleryThumbnail(file);
+      if (thumbnail) {
+        const thumbResult = await uploadGalleryImage(thumbnail, { thumbnail: true });
+        thumbUrl = thumbResult.url || "";
+      }
+    } catch {
+      thumbUrl = "";
+    }
     els.galleryUrl.value = result.url;
+    els.galleryThumb.value = thumbUrl;
     updateGalleryPreview();
     showNotice({
-      title: "图片上传完成",
-      message: "已填入图片地址。保存图片信息并推送后，图片才会出现在公开图库页。",
-      type: "success"
+      title: thumbUrl ? "图片上传完成" : "原图上传完成",
+      message: thumbUrl
+        ? "已生成缩略图并填入图片地址。保存图片信息并推送后，图片才会出现在公开图库页。"
+        : "原图已上传，但缩略图生成失败；保存后公开页会直接显示原图。",
+      type: thumbUrl ? "success" : "info"
     });
   } catch (error) {
     showError(error);
@@ -1270,7 +1372,10 @@ function bindEvents() {
   els.galleryFile.addEventListener("change", () =>
     handleGalleryFilePicked(els.galleryFile.files && els.galleryFile.files[0])
   );
-  els.galleryUrl.addEventListener("input", updateGalleryPreview);
+  els.galleryUrl.addEventListener("input", () => {
+    els.galleryThumb.value = "";
+    updateGalleryPreview();
+  });
   els.galleryPreview.addEventListener("error", () => {
     els.galleryPreviewWrap.hidden = true;
   });

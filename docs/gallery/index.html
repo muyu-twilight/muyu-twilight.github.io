@@ -31,19 +31,33 @@
     <button type="button" class="gallery-filter is-active" data-gallery-filter="all" aria-pressed="true">全部 <span>1</span></button>
     <button type="button" class="gallery-filter" data-gallery-filter="category:摄影" aria-pressed="false">摄影 <span>1</span></button>
   </div>
+  <div class="gallery-tag-filters" id="gallery-tag-filters" role="group" aria-label="按标签筛选" hidden></div>
   <div class="gallery-sections" id="gallery-sections">
   <section class="gallery-section" data-gallery-category="摄影" data-gallery-count="1">
-    <div class="section-heading"><h2>摄影</h2><span>1 张</span></div>
+    <div class="section-heading"><h2>摄影</h2><span class="gallery-section-count">1 张</span></div>
     <div class="gallery-grid">
-      <figure class="gallery-card">
-        <a class="gallery-card-image" href="/uploads/2027/01/d94bb247ca839637.jpg" target="_blank" rel="noopener noreferrer" aria-label="查看大图：四季-春">
-          <img src="/uploads/2027/01/d94bb247ca839637.jpg" alt="四季-春" loading="lazy">
+      <figure class="gallery-card" data-gallery-category="摄影" data-gallery-tags="[&quot;四季-春&quot;]">
+        <a class="gallery-card-image" href="/uploads/2027/01/d94bb247ca839637.jpg" target="_blank" rel="noopener noreferrer" data-gallery-lightbox aria-label="查看原图：四季-春">
+          <img src="/uploads/2027/01/d94bb247ca839637.thumb.jpg" alt="四季-春 · 摄影 图库图片" loading="lazy" decoding="async">
         </a>
-        <figcaption class="gallery-caption"><span class="gallery-card-title">四季-春</span>
+        <figcaption class="gallery-caption"><span class="gallery-card-tags"><span class="gallery-tag">四季-春</span></span>
           <time class="gallery-card-date" datetime="2026-03-14">2026-03-14</time></figcaption>
       </figure>
     </div>
   </section>
+  </div>
+  <div class="gallery-lightbox" id="gallery-lightbox" hidden>
+    <div class="gallery-lightbox-backdrop" data-gallery-lightbox-close></div>
+    <section class="gallery-lightbox-panel" role="dialog" aria-modal="true" aria-labelledby="gallery-lightbox-title">
+      <header class="gallery-lightbox-head">
+        <span id="gallery-lightbox-title">查看原图</span>
+        <button type="button" class="gallery-lightbox-close" id="gallery-lightbox-close" data-gallery-lightbox-close>关闭</button>
+      </header>
+      <div class="gallery-lightbox-stage">
+        <img id="gallery-lightbox-image" alt="" hidden>
+        <p class="gallery-lightbox-status" id="gallery-lightbox-status" role="status">正在加载原图…</p>
+      </div>
+    </section>
   </div>
 </main>
 <script src="/assets/gallery.js" defer></script>

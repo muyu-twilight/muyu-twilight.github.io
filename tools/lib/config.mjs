@@ -98,6 +98,26 @@ function normalizeGalleryDate(value) {
   return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === date ? date : "";
 }
 
+function normalizeGalleryTags(value) {
+  const items = Array.isArray(value)
+    ? value
+    : typeof value === "string"
+      ? value.split(/[,，]/)
+      : [];
+  const seen = new Set();
+  const tags = [];
+  for (const item of items) {
+    const tag = String(item ?? "").trim().replace(/\s+/g, " ");
+    if (!tag || tag.length > 40) continue;
+    const key = tag.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    tags.push(tag);
+    if (tags.length >= 30) break;
+  }
+  return tags;
+}
+
 export async function loadGalleryConfig() {
   let raw;
   try {
@@ -145,8 +165,9 @@ export async function loadGalleryConfig() {
       if (!url || !categoryName) continue;
       photos.push({
         url,
-        title: String(item.title ?? "").trim(),
+        thumb: String(item.thumb ?? "").trim(),
         description: String(item.description ?? "").trim(),
+        tags: normalizeGalleryTags(item.tags),
         category: categoryName,
         date: normalizeGalleryDate(item.date)
       });

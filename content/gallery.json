@@ -5,8 +5,11 @@
   "photos": [
     {
       "url": "/uploads/2027/01/d94bb247ca839637.jpg",
-      "title": "四季-春",
+      "thumb": "/uploads/2027/01/d94bb247ca839637.thumb.jpg",
       "description": "",
+      "tags": [
+        "四季-春"
+      ],
       "category": "摄影",
       "date": "2026-03-14"
     }

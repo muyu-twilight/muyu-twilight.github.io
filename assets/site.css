@@ -1104,7 +1104,7 @@ mark {
   display: flex;
   flex-wrap: wrap;
   gap: 0.5rem;
-  margin: 1.25rem 0 1.8rem;
+  margin: 1.25rem 0 0.7rem;
 }
 
 .gallery-filter {
@@ -1139,10 +1139,58 @@ mark {
   opacity: 0.78;
 }
 
+.gallery-tag-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  margin: 0 0 1.4rem;
+}
+
+.gallery-tag-filter-label {
+  margin-right: 0.15rem;
+  color: var(--muted);
+  font-size: 0.78rem;
+  white-space: nowrap;
+}
+
+.gallery-tag-filter {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.22rem 0.68rem;
+  color: var(--muted);
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  font: inherit;
+  font-size: 0.77rem;
+  line-height: 1.55;
+  cursor: pointer;
+}
+
+.gallery-tag-filter:hover {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+
+.gallery-tag-filter.is-active {
+  color: var(--accent);
+  background: var(--accent-soft);
+  border-color: transparent;
+  font-weight: 600;
+}
+
+.gallery-tag-filter span {
+  font-size: 0.7rem;
+  opacity: 0.72;
+}
+
 .gallery-sections {
   display: flex;
   flex-direction: column;
   gap: 1.8rem;
+  margin-top: 0.4rem;
   margin-bottom: 3rem;
 }
 
@@ -1193,11 +1241,19 @@ mark {
   padding: 0.85rem 0.95rem 1rem;
 }
 
-.gallery-card-title {
-  color: var(--text);
-  font-size: 0.94rem;
-  font-weight: 600;
-  line-height: 1.5;
+.gallery-card-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.32rem;
+}
+
+.gallery-tag {
+  padding: 0.08rem 0.52rem;
+  color: var(--accent);
+  background: var(--accent-soft);
+  border-radius: 999px;
+  font-size: 0.72rem;
+  line-height: 1.65;
   overflow-wrap: anywhere;
 }
 
@@ -1213,6 +1269,112 @@ mark {
   color: var(--muted);
   font-size: 0.74rem;
   font-variant-numeric: tabular-nums;
+}
+
+/* 图库原图查看 */
+body.gallery-lightbox-open {
+  overflow: hidden;
+}
+
+.gallery-lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+}
+
+.gallery-lightbox-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(12, 13, 14, 0.88);
+  backdrop-filter: blur(3px);
+}
+
+.gallery-lightbox-panel {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  width: min(1120px, 100%);
+  max-height: calc(100vh - 2rem);
+  max-height: calc(100dvh - 2rem);
+  overflow: hidden;
+  background: var(--surface);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 14px;
+  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.42);
+}
+
+.gallery-lightbox-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.55rem 0.7rem 0.55rem 1rem;
+  color: var(--muted);
+  border-bottom: 1px solid var(--border);
+  font-size: 0.82rem;
+  line-height: 1.5;
+}
+
+.gallery-lightbox-head > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.gallery-lightbox-close {
+  flex: none;
+  padding: 0.32rem 0.78rem;
+  color: var(--text);
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font: inherit;
+  font-size: 0.78rem;
+  line-height: 1.4;
+  cursor: pointer;
+}
+
+.gallery-lightbox-close:hover {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+
+.gallery-lightbox-stage {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 220px;
+  max-height: calc(100vh - 7rem);
+  max-height: calc(100dvh - 7rem);
+  padding: 1rem;
+  overflow: auto;
+  background: #111214;
+}
+
+.gallery-lightbox-stage img {
+  display: block;
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  max-height: calc(100vh - 9rem);
+  max-height: calc(100dvh - 9rem);
+  margin: auto;
+  border-radius: 6px;
+  object-fit: contain;
+}
+
+.gallery-lightbox-status {
+  margin: 0;
+  color: #d5d5d5;
+  font-size: 0.88rem;
+  line-height: 1.6;
 }
 
 /* 友链 */
@@ -1686,8 +1848,23 @@ a.friend-card:hover {
     padding: 0.65rem 0.7rem 0.8rem;
   }
 
-  .gallery-card-title {
-    font-size: 0.86rem;
+  .gallery-tag {
+    font-size: 0.68rem;
+  }
+
+  .gallery-lightbox {
+    padding: 0.5rem;
+  }
+
+  .gallery-lightbox-panel {
+    max-height: calc(100vh - 1rem);
+    max-height: calc(100dvh - 1rem);
+    border-radius: 10px;
+  }
+
+  .gallery-lightbox-stage {
+    min-height: 180px;
+    padding: 0.6rem;
   }
 
   .archive-list li {

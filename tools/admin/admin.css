@@ -782,6 +782,31 @@ textarea {
   white-space: nowrap;
 }
 
+.gallery-admin-tags {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.28rem;
+  vertical-align: middle;
+}
+
+.gallery-admin-tag {
+  display: inline-block;
+  padding: 0.04rem 0.45rem;
+  color: var(--accent);
+  background: var(--accent-soft);
+  border-radius: 999px;
+  font-size: 0.68rem;
+  font-weight: 600;
+  line-height: 1.7;
+  white-space: nowrap;
+}
+
+.gallery-admin-untagged {
+  color: var(--muted);
+  font-weight: 400;
+}
+
 /* 预览弹层 */
 .modal {
   position: fixed;
