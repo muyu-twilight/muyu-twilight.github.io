@@ -26,11 +26,14 @@ const els = {
   coverPickGalleryBtn: $("cover-pick-gallery-btn"),
   coverFile: $("cover-file"),
   coverGalleryModal: $("cover-gallery-modal"),
+  coverGalleryTitle: $("cover-gallery-title"),
+  coverGalleryHint: $("cover-gallery-hint"),
   coverGalleryCloseBtn: $("cover-gallery-close-btn"),
   coverGalleryFilter: $("cover-gallery-filter"),
   coverGalleryCount: $("cover-gallery-count"),
   coverGalleryList: $("cover-gallery-list"),
   insertImageBtn: $("insert-image-btn"),
+  insertGalleryImageBtn: $("insert-gallery-image-btn"),
   contentImageFile: $("content-image-file"),
   previewPostBtn: $("preview-post-btn"),
   saveDraftBtn: $("save-draft-btn"),
@@ -106,6 +109,7 @@ const state = {
   galleryCategoryEditing: null,
   galleryPhotoEditingIndex: null,
   galleryStagedEditingIndex: null,
+  galleryPickerMode: "cover",
   friendEditingIndex: null
 };
 
@@ -833,12 +837,22 @@ function closePreview() {
   syncModalOpenState();
 }
 
+function applyGalleryPickerMode() {
+  const contentMode = state.galleryPickerMode === "content";
+  els.coverGalleryTitle.textContent = contentMode ? "从图库选择图片插入正文" : "从图库选择封面";
+  els.coverGalleryHint.textContent = contentMode
+    ? "点击图片即可在正文光标处插入 Markdown 图片引用；已发布图库图片直接可用，暂存图片发布后才会出现在图库中。"
+    : "点击图片即可设为文章封面；已发布图库图片直接显示，暂存图片发布后才会出现在图库中。";
+}
+
 function renderCoverGalleryPicker() {
   const gallery = (state.data && state.data.gallery) || { categories: [], photos: [] };
   const photos = Array.isArray(gallery.photos) ? gallery.photos : [];
   const filter = els.coverGalleryFilter.value.trim().toLowerCase();
   const terms = filter ? filter.split(/\s+/).filter(Boolean) : [];
   const currentCover = els.postCover.value.trim();
+  const contentText = els.postContent.value;
+  const contentMode = state.galleryPickerMode === "content";
   const items = [];
 
   for (const photo of photos) {
@@ -848,24 +862,29 @@ function renderCoverGalleryPicker() {
     const haystack = [photo.category || "", photo.date || "", photo.description || "", ...tags].join(" ").toLowerCase();
     if (terms.length && !terms.every((term) => haystack.includes(term))) continue;
     const thumb = safeGalleryImageUrl(photo.thumb) || url;
-    const selected = url === currentCover;
+    const selected = contentMode ? Boolean(url) && contentText.includes(url) : url === currentCover;
+    const alt = tags[0] || photo.category || "图库图片";
     const tagsHtml = tags.length
       ? tags.map((tag) => `<span class="gallery-admin-tag">${escapeHtml(tag)}</span>`).join("")
       : '<span class="gallery-admin-untagged">未加标签</span>';
     const meta = [photo.category || "未分类", photo.date || ""].filter(Boolean).map(escapeHtml).join(" · ");
-    items.push(`<button type="button" class="cover-picker-item${selected ? " is-selected" : ""}" data-cover-url="${escapeHtml(url)}" aria-pressed="${selected ? "true" : "false"}" title="设为文章封面">
+    const actionTitle = contentMode ? "插入到正文" : "设为文章封面";
+    const selectedLabel = contentMode ? "已在正文中" : "当前封面";
+    items.push(`<button type="button" class="cover-picker-item${selected ? " is-selected" : ""}" data-cover-url="${escapeHtml(url)}" data-cover-alt="${escapeHtml(alt)}" aria-pressed="${selected ? "true" : "false"}" title="${actionTitle}">
   <span class="cover-picker-thumb"><img src="${escapeHtml(thumb)}" alt="" loading="lazy"></span>
   <span class="cover-picker-info">
     <span class="gallery-admin-tags">${tagsHtml}</span>
     <span class="cover-picker-sub">${meta}</span>
   </span>
-  ${selected ? '<span class="cover-picker-selected">当前封面</span>' : ""}
+  ${selected ? `<span class="cover-picker-selected">${selectedLabel}</span>` : ""}
 </button>`);
   }
 
   els.coverGalleryCount.textContent = terms.length ? `${items.length} / ${photos.length} 张` : `${photos.length} 张`;
   if (!photos.length) {
-    els.coverGalleryList.innerHTML = '<p class="manage-empty gallery-picker-empty">图库还没有图片。请先到“图库管理”添加并发布图片，再回来选择封面。</p>';
+    els.coverGalleryList.innerHTML = contentMode
+      ? '<p class="manage-empty gallery-picker-empty">图库还没有图片。请先到“图库管理”添加并发布图片，再回来选择插入。</p>'
+      : '<p class="manage-empty gallery-picker-empty">图库还没有图片。请先到“图库管理”添加并发布图片，再回来选择封面。</p>';
     return;
   }
   if (!items.length) {
@@ -875,9 +894,11 @@ function renderCoverGalleryPicker() {
   els.coverGalleryList.innerHTML = `<div class="gallery-picker-grid">${items.join("\n")}</div>`;
 }
 
-async function openCoverGalleryPicker() {
+async function openCoverGalleryPicker(mode = "cover") {
   if (state.busy) return;
+  state.galleryPickerMode = mode === "content" ? "content" : "cover";
   await quietRefresh();
+  applyGalleryPickerMode();
   els.coverGalleryFilter.value = "";
   renderCoverGalleryPicker();
   els.coverGalleryModal.hidden = false;
@@ -889,7 +910,8 @@ function closeCoverGalleryPicker() {
   if (els.coverGalleryModal.hidden) return;
   els.coverGalleryModal.hidden = true;
   syncModalOpenState();
-  els.coverPickGalleryBtn.focus();
+  const trigger = state.galleryPickerMode === "content" ? els.insertGalleryImageBtn : els.coverPickGalleryBtn;
+  if (trigger) trigger.focus();
 }
 
 function handleCoverGalleryPick(event) {
@@ -897,6 +919,13 @@ function handleCoverGalleryPick(event) {
   if (!button || state.busy) return;
   const url = button.dataset.coverUrl || "";
   if (!url) return;
+  if (state.galleryPickerMode === "content") {
+    const alt = button.dataset.coverAlt || "图库图片";
+    closeCoverGalleryPicker();
+    insertImageIntoContent(url, alt);
+    showNotice({ title: "已从图库插入正文", message: "已在正文光标处插入图库图片引用。", type: "success" });
+    return;
+  }
   els.postCover.value = url;
   closeCoverGalleryPicker();
   showNotice({ title: "已选择封面", message: "已从图库选择图片作为文章封面。", type: "success" });
@@ -1767,9 +1796,10 @@ function bindEvents() {
   els.saveDraftBtn.addEventListener("click", handleSaveDraft);
 
   els.coverUploadBtn.addEventListener("click", () => els.coverFile.click());
-  els.coverPickGalleryBtn.addEventListener("click", openCoverGalleryPicker);
+  els.coverPickGalleryBtn.addEventListener("click", () => openCoverGalleryPicker("cover"));
   els.coverFile.addEventListener("change", () => handleFilePicked(els.coverFile.files && els.coverFile.files[0], "cover"));
   els.insertImageBtn.addEventListener("click", () => els.contentImageFile.click());
+  els.insertGalleryImageBtn.addEventListener("click", () => openCoverGalleryPicker("content"));
   els.contentImageFile.addEventListener("change", () =>
     handleFilePicked(els.contentImageFile.files && els.contentImageFile.files[0], "content")
   );

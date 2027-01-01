@@ -92,6 +92,7 @@
           <span class="field-label">正文（Markdown） <em>*</em></span>
           <div class="editor-tools">
             <button type="button" id="insert-image-btn" class="btn ghost small">上传并插入图片</button>
+            <button type="button" id="insert-gallery-image-btn" class="btn ghost small">从图库选择插入</button>
             <input type="file" id="content-image-file" accept="image/png,image/jpeg,image/gif,image/webp" hidden>
           </div>
         </div>
@@ -342,7 +343,7 @@
       </header>
       <div id="cover-gallery-list" class="gallery-picker-list"></div>
       <footer class="gallery-picker-foot">
-        <span class="form-hint">点击图片即可设为文章封面；已发布图库图片直接显示，暂存图片发布后才会出现在图库中。</span>
+        <span id="cover-gallery-hint" class="form-hint">点击图片即可设为文章封面；已发布图库图片直接显示，暂存图片发布后才会出现在图库中。</span>
       </footer>
     </section>
   </div>
