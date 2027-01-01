@@ -639,7 +639,7 @@ function renderPostMonthFolds(groups, selected, ctx) {
             <span class="archive-month-count">${month.count} 篇</span>
             <span class="archive-caret" aria-hidden="true"></span>
           </summary>
-          <div class="term-fold-body">
+          <div class="archive-month-body">
             ${renderPostCards(month.posts, ctx)}
           </div>
         </details>`;
@@ -659,60 +659,24 @@ function renderPostMonthFolds(groups, selected, ctx) {
     .join("\n    ");
 }
 
-function renderTermJump(taxonomy) {
+function renderTermListPage(taxonomy, site, options) {
+  const { title, kicker, active, canonicalPath, emptyText } = options;
   const items = taxonomy.list
     .map(
-      (item, index) =>
-        `<button type="button" class="archive-jump-month term-jump-item${index === 0 ? " is-active" : ""}" data-jump-term="${escapeHtml(item.name)}"${index === 0 ? ' aria-current="true"' : ""}><span>${escapeHtml(item.name)}</span><span class="archive-jump-month-count">${item.posts.length}</span></button>`
+      (item) => `<li>
+      <a href="${item.href}">${escapeHtml(item.name)}</a>
+      <span>${item.posts.length} 篇</span>
+    </li>`
     )
-    .join("\n        ");
-  return `<details class="archive-jump term-jump">
-    <summary class="archive-jump-summary"><span>拾光导航</span><span class="archive-caret" aria-hidden="true"></span></summary>
-    <div class="archive-jump-body">
-      <div class="term-jump-list">
-        ${items}
-      </div>
-    </div>
-  </details>`;
-}
-
-function renderTermListPage(taxonomy, site, ctx, options) {
-  const { title, kicker, active, canonicalPath, emptyText } = options;
-  const folds = taxonomy.list
-    .map((item, index) => {
-      return `<details class="term-fold" name="term-folds" data-term-fold="${escapeHtml(item.name)}"${index === 0 ? " open" : ""}>
-    <summary class="term-fold-summary">
-      <span class="term-fold-label">${escapeHtml(item.name)}</span>
-      <span class="term-fold-count">${item.posts.length} 篇</span>
-      <span class="archive-caret" aria-hidden="true"></span>
-    </summary>
-    <div class="term-fold-body">
-      ${renderPostCards(item.posts, ctx)}
-    </div>
-  </details>`;
-    })
-    .join("\n  ");
-  const body = `<main id="main" class="container term-page" data-term-page="${escapeHtml(active)}">
+    .join("\n");
+  const body = `<main id="main" class="container narrow">
   <header class="page-head">
     <p class="page-kicker">${escapeHtml(kicker)}</p>
     <h1>${escapeHtml(title)}</h1>
     <p>共 ${taxonomy.list.length} 个${escapeHtml(title)}。</p>
   </header>
-  ${
-    taxonomy.list.length
-      ? `<div class="archive-layout">
-    ${renderTermJump(taxonomy)}
-    <div class="term-folds archive-content" aria-label="${escapeHtml(title)}列表">
-      ${folds}
-    </div>
-  </div>`
-      : `<p class="empty">${escapeHtml(emptyText)}</p>`
-  }
-</main>${
-    taxonomy.list.length
-      ? `\n<script src="${ASSET_URLS.get("archive.js")}" defer></script>`
-      : ""
-  }`;
+  ${taxonomy.list.length ? `<ul class="term-list">${items}</ul>` : `<p class="empty">${escapeHtml(emptyText)}</p>`}
+</main>`;
   return layout({ site, title, description: `${title}列表`, canonicalPath, active, body });
 }
 
@@ -1132,7 +1096,7 @@ export async function buildSite() {
     await writeOut(
       staging,
       "categories/index.html",
-      renderTermListPage(ctx.categories, site, ctx, {
+      renderTermListPage(ctx.categories, site, {
         title: "分类",
         kicker: "Categories",
         active: "categories",
@@ -1143,7 +1107,7 @@ export async function buildSite() {
     await writeOut(
       staging,
       "tags/index.html",
-      renderTermListPage(ctx.tags, site, ctx, {
+      renderTermListPage(ctx.tags, site, {
         title: "标签",
         kicker: "Tags",
         active: "tags",

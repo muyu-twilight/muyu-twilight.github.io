@@ -152,59 +152,5 @@
     openSelectionOrDefault();
   }
 
-  function initTermJump() {
-    const page = document.querySelector("[data-term-page]");
-    if (!page) return;
-
-    const folds = Array.from(page.querySelectorAll(".term-folds > .term-fold"));
-    if (!folds.length) return;
-    const items = Array.from(page.querySelectorAll(".term-jump-item"));
-
-    function syncActive(term) {
-      for (const item of items) {
-        const active = item.dataset.jumpTerm === term;
-        item.classList.toggle("is-active", active);
-        if (active) item.setAttribute("aria-current", "true");
-        else item.removeAttribute("aria-current");
-      }
-    }
-
-    function selectTerm(term, options = {}) {
-      const target = folds.find((fold) => fold.dataset.termFold === term);
-      if (!target) return false;
-
-      for (const fold of folds) {
-        const shouldOpen = fold === target;
-        if (fold.open !== shouldOpen) fold.open = shouldOpen;
-      }
-
-      syncActive(term);
-      if (options.scroll) {
-        target.scrollIntoView({
-          behavior: reduceMotion.matches ? "auto" : "smooth",
-          block: "start"
-        });
-      }
-      return true;
-    }
-
-    for (const fold of folds) {
-      fold.addEventListener("toggle", () => {
-        if (!fold.open) return;
-        selectTerm(fold.dataset.termFold || "");
-      });
-    }
-
-    for (const item of items) {
-      item.addEventListener("click", () => {
-        selectTerm(item.dataset.jumpTerm || "", { scroll: true });
-      });
-    }
-
-    const initial = folds.find((fold) => fold.open) || folds[0];
-    if (initial) syncActive(initial.dataset.termFold || "");
-  }
-
   initArchivePage();
-  initTermJump();
 })();
