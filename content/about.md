@@ -9,3 +9,6 @@
 ## 关于这个站点
 
 这是一个使用 Node.js 自行生成的静态博客，没有后端数据库，页面全部由 Markdown 构建而来，并托管在 GitHub Pages 上。
+
+如果有评论需求或相关建议，欢迎前往github仓库提供issues
+(https://github.com/muyu-twilight/muyu-twilight.github.io/issues)。
