@@ -4,11 +4,11 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>图库 · 暮余的个人博客</title>
-  <meta name="description" content="全部图片按分类整理，共 0 张。">
+  <meta name="description" content="全部图片按分类整理，共 1 张。">
   <meta name="theme-color" content="#f6f4ef" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#17171a" media="(prefers-color-scheme: dark)">
   <meta property="og:title" content="图库 · 暮余的个人博客">
-  <meta property="og:description" content="全部图片按分类整理，共 0 张。">
+  <meta property="og:description" content="全部图片按分类整理，共 1 张。">
   <meta property="og:type" content="website">
   <link rel="canonical" href="https://muyu-twilight.github.io/gallery/">
   <link rel="stylesheet" href="/assets/site.css">
@@ -25,9 +25,26 @@
   <header class="page-head">
     <p class="page-kicker">Gallery</p>
     <h1>图库</h1>
-    <p>按分类整理，共 0 张图片。</p>
+    <p>按分类整理，共 1 张图片。</p>
   </header>
-  <p class="empty">图库里还没有图片。</p>
+  <div class="gallery-filters" role="group" aria-label="按分类筛选">
+    <button type="button" class="gallery-filter is-active" data-gallery-filter="all" aria-pressed="true">全部 <span>1</span></button>
+    <button type="button" class="gallery-filter" data-gallery-filter="category:摄影" aria-pressed="false">摄影 <span>1</span></button>
+  </div>
+  <div class="gallery-sections" id="gallery-sections">
+  <section class="gallery-section" data-gallery-category="摄影" data-gallery-count="1">
+    <div class="section-heading"><h2>摄影</h2><span>1 张</span></div>
+    <div class="gallery-grid">
+      <figure class="gallery-card">
+        <a class="gallery-card-image" href="/uploads/2027/01/d94bb247ca839637.jpg" target="_blank" rel="noopener noreferrer" aria-label="查看大图：四季-春">
+          <img src="/uploads/2027/01/d94bb247ca839637.jpg" alt="四季-春" loading="lazy">
+        </a>
+        <figcaption class="gallery-caption"><span class="gallery-card-title">四季-春</span>
+          <time class="gallery-card-date" datetime="2026-03-14">2026-03-14</time></figcaption>
+      </figure>
+    </div>
+  </section>
+  </div>
 </main>
 <script src="/assets/gallery.js" defer></script>
   <footer class="site-footer">

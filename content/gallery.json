@@ -2,5 +2,13 @@
   "categories": [
     "摄影"
   ],
-  "photos": []
+  "photos": [
+    {
+      "url": "/uploads/2027/01/d94bb247ca839637.jpg",
+      "title": "四季-春",
+      "description": "",
+      "category": "摄影",
+      "date": "2026-03-14"
+    }
+  ]
 }
