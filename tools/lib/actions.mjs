@@ -12,7 +12,7 @@ import {
 } from "./config.mjs";
 import { AppError } from "./errors.mjs";
 import { getRepoInfo, pushCurrentHead, stageCommitAndPush } from "./git.mjs";
-import { FRIENDS_FILE, GALLERY_FILE, ROOT, UPLOADS_DIR } from "./paths.mjs";
+import { FRIENDS_FILE, GALLERY_FILE, GALLERY_STAGING_FILE, ROOT, UPLOADS_DIR } from "./paths.mjs";
 import {
   assertValidSlug,
   draftExists,
@@ -76,13 +76,14 @@ function attachSlug(error, slug, extra = {}) {
 }
 
 export async function getAdminState() {
-  const [entries, about, site, repo, friends, gallery] = await Promise.all([
+  const [entries, about, site, repo, friends, gallery, galleryStaging] = await Promise.all([
     listEntries(),
     readAbout(),
     loadSiteConfig(),
     getRepoInfo(),
     loadFriendsConfig(),
-    loadGalleryConfig()
+    loadGalleryConfig(),
+    readGalleryStaging()
   ]);
   return {
     site,
@@ -90,7 +91,8 @@ export async function getAdminState() {
     entries,
     repo,
     friends,
-    gallery
+    gallery,
+    galleryStaging
   };
 }
 
@@ -534,6 +536,37 @@ async function readFileOrNull(filePath) {
   }
 }
 
+async function readGalleryStaging() {
+  const raw = await readFileOrNull(GALLERY_STAGING_FILE);
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw.replace(/^\uFEFF/, ""));
+    const items = Array.isArray(parsed) ? parsed : parsed && Array.isArray(parsed.photos) ? parsed.photos : [];
+    return items
+      .filter((item) => item && typeof item === "object")
+      .map((item) => ({
+        url: String(item.url ?? "").trim(),
+        thumb: String(item.thumb ?? "").trim(),
+        description: String(item.description ?? "").trim(),
+        tags: Array.isArray(item.tags) ? item.tags.map((tag) => String(tag).trim()).filter(Boolean) : [],
+        category: String(item.category ?? "").trim(),
+        date: String(item.date ?? "").trim()
+      }))
+      .filter((item) => item.url && item.category);
+  } catch {
+    return [];
+  }
+}
+
+async function writeGalleryStaging(photos) {
+  if (!Array.isArray(photos) || !photos.length) {
+    await rm(GALLERY_STAGING_FILE, { force: true });
+    return;
+  }
+  const content = `${JSON.stringify({ photos }, null, 2)}\n`;
+  await writeFile(GALLERY_STAGING_FILE, content, "utf8");
+}
+
 export async function saveGalleryCategory(input = {}) {
   const name = normalizeGalleryCategoryName(input.name);
   const originalName = String(input.originalName ?? "").trim();
@@ -567,28 +600,35 @@ export async function saveGalleryCategory(input = {}) {
     };
   }
 
+  const editing = editingIndex !== -1;
+  const previousCategoryName = editing ? categories[editingIndex] : "";
   if (editingIndex === -1) {
     categories.push(name);
   } else {
-    const previousName = categories[editingIndex];
     categories[editingIndex] = name;
     for (const photo of photos) {
-      if (photo.category === previousName) photo.category = name;
+      if (photo.category === previousCategoryName) photo.category = name;
     }
   }
+  const stagedPhotos = await readGalleryStaging();
+  const nextStagedPhotos = editing
+    ? stagedPhotos.map((photo) => (photo.category === previousCategoryName ? { ...photo, category: name } : photo))
+    : stagedPhotos;
 
   const previousRaw = await readFileOrNull(GALLERY_FILE);
+  const previousStagingRaw = await readFileOrNull(GALLERY_STAGING_FILE);
   const nextGallery = { categories, photos };
   let build;
   try {
     await writeGalleryConfig(nextGallery);
+    if (editing) await writeGalleryStaging(nextStagedPhotos);
     build = await buildSite();
   } catch (error) {
     await rollbackFile(GALLERY_FILE, previousRaw);
+    if (editing) await rollbackFile(GALLERY_STAGING_FILE, previousStagingRaw);
     throw await wrapBuildError(error);
   }
 
-  const editing = editingIndex !== -1;
   const git = await stageCommitAndPush({
     paths: ["content/gallery.json", "docs"],
     forcePaths: referencedUploadPaths(build),
@@ -598,6 +638,7 @@ export async function saveGalleryCategory(input = {}) {
   return {
     ok: true,
     gallery: nextGallery,
+    galleryStaging: nextStagedPhotos,
     committed: git.committed,
     pushed: git.pushed,
     commit: git.commit,
@@ -619,8 +660,14 @@ export async function deleteGalleryCategory(input = {}) {
     throw new AppError("找不到要删除的分类，它可能已经被删除", { status: 404 });
   }
   const photoCount = config.photos.filter((photo) => photo.category === name).length;
-  if (photoCount > 0) {
-    throw new AppError(`分类“${name}”下还有 ${photoCount} 张图片，请先移动或删除这些图片`, { status: 409 });
+  const stagedPhotos = await readGalleryStaging();
+  const stagedCount = stagedPhotos.filter((photo) => photo.category === name).length;
+  if (photoCount > 0 || stagedCount > 0) {
+    const message =
+      stagedCount > 0
+        ? `分类“${name}”下还有 ${photoCount > 0 ? `${photoCount} 张图片和 ` : ""}${stagedCount} 张暂存图片，请先移动或移除这些图片`
+        : `分类“${name}”下还有 ${photoCount} 张图片，请先移动或删除这些图片`;
+    throw new AppError(message, { status: 409 });
   }
 
   const categories = config.categories.filter((_, categoryIndex) => categoryIndex !== index);
@@ -751,6 +798,128 @@ export async function deleteGalleryPhoto(input = {}) {
       ? `图库图片“${displayName}”已从图库删除并推送。本机原图仍保留在 uploads 目录。`
       : "内容没有变化，未产生新的提交。",
     detail: git.output
+  };
+}
+
+export async function stageGalleryPhoto(input = {}) {
+  const fields = normalizeGalleryPhotoInput(input);
+  const config = await loadGalleryConfig();
+  if (!config.categories.includes(fields.category)) {
+    throw new AppError("所选分类已不存在，请刷新后重新选择分类", { status: 409 });
+  }
+  const staged = await readGalleryStaging();
+
+  const rawIndex = input.index ?? input.originalIndex;
+  let index = null;
+  if (rawIndex !== undefined && rawIndex !== null && rawIndex !== "") {
+    index = Number(rawIndex);
+    if (!Number.isInteger(index) || index < 0 || index >= staged.length) {
+      throw new AppError("找不到要编辑的暂存图片，它可能已经被移除", { status: 404 });
+    }
+    staged[index] = fields;
+  } else {
+    staged.push(fields);
+    index = staged.length - 1;
+  }
+
+  await writeGalleryStaging(staged);
+  return {
+    ok: true,
+    galleryStaging: staged,
+    staged: fields,
+    index,
+    message: "图片已保存到暂存区。"
+  };
+}
+
+export async function deleteGalleryStagedPhoto(input = {}) {
+  const index = Number(input.index);
+  const staged = await readGalleryStaging();
+  if (!Number.isInteger(index) || index < 0 || index >= staged.length) {
+    throw new AppError("找不到要移除的暂存图片", { status: 404 });
+  }
+  const [removed] = staged.splice(index, 1);
+  await writeGalleryStaging(staged);
+  return {
+    ok: true,
+    galleryStaging: staged,
+    removed,
+    message: "已从暂存区移除。"
+  };
+}
+
+export async function clearGalleryStaging() {
+  const staged = await readGalleryStaging();
+  await writeGalleryStaging([]);
+  return {
+    ok: true,
+    galleryStaging: [],
+    removed: staged.length,
+    message: staged.length ? `已清空暂存区中的 ${staged.length} 张图片。` : "暂存区已经是空的。"
+  };
+}
+
+export async function publishStagedGalleryPhotos() {
+  const config = await loadGalleryConfig();
+  const staged = await readGalleryStaging();
+  if (!staged.length) {
+    throw new AppError("暂存区里还没有图片，请先添加图片", { status: 400 });
+  }
+
+  const photosToAdd = staged.map((item, index) => {
+    try {
+      return normalizeGalleryPhotoInput(item);
+    } catch (error) {
+      if (error instanceof AppError) {
+        throw new AppError(`暂存区第 ${index + 1} 张图片无效：${error.message}`, { status: error.status });
+      }
+      throw error;
+    }
+  });
+
+  for (const [index, fields] of photosToAdd.entries()) {
+    if (!config.categories.includes(fields.category)) {
+      throw new AppError(`暂存区第 ${index + 1} 张图片的分类“${fields.category}”已不存在，请修改后再发布`, { status: 409 });
+    }
+  }
+
+  const nextPhotos = sortGalleryPhotos([...config.photos.map((photo) => ({ ...photo })), ...photosToAdd]);
+  const nextGallery = { categories: [...config.categories], photos: nextPhotos };
+  const previousRaw = await readFileOrNull(GALLERY_FILE);
+  let build;
+  try {
+    await writeGalleryConfig(nextGallery);
+    build = await buildSite();
+  } catch (error) {
+    await rollbackFile(GALLERY_FILE, previousRaw);
+    throw await wrapBuildError(error);
+  }
+
+  await writeGalleryStaging([]);
+
+  const count = photosToAdd.length;
+  const labels = photosToAdd.slice(0, 3).map((photo) => galleryPhotoLabel(photo)).join("、");
+  const suffix = count > 3 ? " 等" : "";
+  const git = await stageCommitAndPush({
+    paths: ["content/gallery.json", "docs"],
+    forcePaths: referencedUploadPaths(build),
+    message: `添加图库图片：${count} 张（${labels}${suffix}）`
+  });
+
+  return {
+    ok: true,
+    gallery: nextGallery,
+    galleryStaging: [],
+    photos: photosToAdd,
+    count,
+    committed: git.committed,
+    pushed: git.pushed,
+    commit: git.commit,
+    message: git.committed
+      ? `暂存区中的 ${count} 张图片已一次性发布到图库并推送。`
+      : "内容没有变化，未产生新的提交。",
+    detail: git.output,
+    warnings: build.warnings
   };
 }
 

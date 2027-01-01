@@ -5,18 +5,22 @@ import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import http from "node:http";
 import path from "node:path";
 import {
+  clearGalleryStaging,
   getAdminState,
   deleteEntry,
   deleteFriend,
   deleteGalleryCategory,
   deleteGalleryPhoto,
+  deleteGalleryStagedPhoto,
   publishAbout,
   publishPost,
+  publishStagedGalleryPhotos,
   pushCurrent,
   saveDraft,
   saveFriend,
   saveGalleryCategory,
-  saveGalleryPhoto
+  saveGalleryPhoto,
+  stageGalleryPhoto
 } from "./lib/actions.mjs";
 import { loadSiteConfig } from "./lib/config.mjs";
 import { AppError } from "./lib/errors.mjs";
@@ -361,6 +365,26 @@ async function handleApiPost(req, res, pathname) {
     }
     case "/api/gallery/delete": {
       const result = await runMutation(() => deleteGalleryPhoto(body));
+      sendJson(res, 200, result);
+      return;
+    }
+    case "/api/gallery/staging": {
+      const result = await runMutation(() => stageGalleryPhoto(body));
+      sendJson(res, 200, result);
+      return;
+    }
+    case "/api/gallery/staging/delete": {
+      const result = await runMutation(() => deleteGalleryStagedPhoto(body));
+      sendJson(res, 200, result);
+      return;
+    }
+    case "/api/gallery/staging/clear": {
+      const result = await runMutation(() => clearGalleryStaging());
+      sendJson(res, 200, result);
+      return;
+    }
+    case "/api/gallery/staging/publish": {
+      const result = await runMutation(() => publishStagedGalleryPhotos());
       sendJson(res, 200, result);
       return;
     }

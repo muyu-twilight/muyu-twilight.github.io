@@ -165,7 +165,7 @@
         <div class="section-title">
           <h2 id="gallery-photo-form-heading">添加图片</h2>
         </div>
-        <p class="section-note">支持 PNG / JPG / GIF / WebP，单张不超过 20 MB。上传时会自动生成缩略图；图片先保存在本机，保存图片信息时才会随图库一起推送。</p>
+        <p class="section-note">支持 PNG / JPG / GIF / WebP，单张不超过 20 MB。上传时会自动生成缩略图；图片先保存在本机，加入暂存区后统一发布才会随图库一起推送。</p>
         <form id="gallery-photo-form" class="gallery-photo-form" novalidate>
           <div class="form-row two">
             <label class="field">
@@ -207,11 +207,25 @@
             <textarea id="gallery-description" rows="2" maxlength="300" placeholder="可选，写一点这张图片的故事。"></textarea>
           </label>
           <div class="form-actions">
-            <button type="submit" id="gallery-submit" class="btn primary">添加图片并推送</button>
+            <button type="submit" id="gallery-submit" class="btn primary">加入暂存区</button>
             <button type="button" id="gallery-cancel-edit" class="btn ghost" hidden>取消编辑</button>
-            <span class="form-hint">保存后会更新 content/gallery.json、重新生成 docs/ 并提交推送。</span>
+            <span class="form-hint" id="gallery-form-hint">加入暂存区不会立即推送；在暂存区点击“发布暂存图片并推送”后会统一提交推送。</span>
           </div>
         </form>
+      </div>
+
+      <div class="card form-card gallery-staging-card">
+        <div class="section-title">
+          <h2>暂存区</h2>
+          <span id="gallery-staging-count" class="count">0 张</span>
+        </div>
+        <p class="section-note">先把要添加的图片逐张加入暂存区，确认无误后一次发布；多张图片只会产生一次 commit 并推送。</p>
+        <div id="gallery-staging-list" class="gallery-staging-list"></div>
+        <div class="gallery-staging-actions">
+          <button type="button" id="gallery-publish-staged" class="btn primary" disabled>发布暂存图片并推送</button>
+          <button type="button" id="gallery-clear-staged" class="btn ghost" disabled>清空暂存区</button>
+          <span class="form-hint">发布后会更新 content/gallery.json、重新生成 docs/，并把暂存图片的原图和缩略图一起提交推送。</span>
+        </div>
       </div>
 
       <div class="gallery-admin-list-head">
@@ -219,7 +233,7 @@
           <h2>图库图片</h2>
           <span id="gallery-photo-count" class="count">0 张</span>
         </div>
-        <p class="section-note">按添加顺序显示。删除图片不会删除本机 uploads 中的原图。</p>
+        <p class="section-note">按图片日期倒序显示。删除图片不会删除本机 uploads 中的原图。</p>
       </div>
       <div id="gallery-admin-list" class="manage-list"></div>
     </section>

@@ -3,6 +3,9 @@ node_modules/
 # 草稿只保存在本机，不进入 Git，也不会被推送到远端
 content/drafts/
 
+# 图库暂存区只保存在本机，不进入 Git
+content/gallery-staging.json
+
 # 上传的图片默认不跟踪，只有被已发布文章引用时，发布工具才会强制加入本次提交
 content/uploads/
 

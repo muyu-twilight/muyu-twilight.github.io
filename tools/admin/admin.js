@@ -59,6 +59,11 @@ const els = {
   galleryCancelEdit: $("gallery-cancel-edit"),
   galleryPhotoCount: $("gallery-photo-count"),
   galleryAdminList: $("gallery-admin-list"),
+  galleryStagingCount: $("gallery-staging-count"),
+  galleryStagingList: $("gallery-staging-list"),
+  galleryPublishStaged: $("gallery-publish-staged"),
+  galleryClearStaged: $("gallery-clear-staged"),
+  galleryFormHint: $("gallery-form-hint"),
   newFriendBtn: $("new-friend-btn"),
   friendForm: $("friend-form"),
   friendFormHeading: $("friend-form-heading"),
@@ -94,6 +99,7 @@ const state = {
   noticeTimer: null,
   galleryCategoryEditing: null,
   galleryPhotoEditingIndex: null,
+  galleryStagedEditingIndex: null,
   friendEditingIndex: null
 };
 
@@ -600,18 +606,21 @@ function renderFriendAdminList(friendsConfig) {
     : '<p class="manage-empty">还没有收录友链，填写上面的表单添加第一个吧。</p>';
 }
 
-function renderGalleryCategoryList(gallery) {
+function renderGalleryCategoryList(gallery, staging) {
   const categories = gallery && Array.isArray(gallery.categories) ? gallery.categories : [];
   const photos = gallery && Array.isArray(gallery.photos) ? gallery.photos : [];
+  const staged = Array.isArray(staging) ? staging : [];
   els.galleryCategoryCount.textContent = `${categories.length} 个`;
   els.galleryCategoryList.innerHTML = categories.length
     ? categories
         .map((name) => {
           const count = photos.filter((photo) => photo.category === name).length;
+          const stagedCount = staged.filter((photo) => photo.category === name).length;
+          const countText = `${count} 张${stagedCount ? ` · 暂存 ${stagedCount}` : ""}`;
           return `<div class="gallery-category-item">
   <div class="gallery-category-main">
     <span class="gallery-category-name">${escapeHtml(name)}</span>
-    <span class="gallery-category-count">${count} 张</span>
+    <span class="gallery-category-count">${countText}</span>
   </div>
   <div class="manage-actions">
     <button type="button" class="btn ghost small" data-gallery-category-action="edit" data-name="${escapeHtml(name)}">重命名</button>
@@ -680,9 +689,51 @@ function renderGalleryPhotoList(gallery) {
     : '<p class="manage-empty">图库里还没有图片，填写上面的表单添加第一张吧。</p>';
 }
 
-function renderGalleryAdmin(gallery) {
-  renderGalleryCategoryList(gallery);
+function renderGalleryStaging(staging) {
+  const items = Array.isArray(staging) ? staging : [];
+  els.galleryStagingCount.textContent = `${items.length} 张`;
+  els.galleryStagingList.innerHTML = items.length
+    ? items
+        .map((photo, index) => {
+          const originalUrl = safeGalleryImageUrl(photo.url);
+          const thumbUrl = safeGalleryImageUrl(photo.thumb) || originalUrl;
+          const tags = Array.isArray(photo.tags) ? photo.tags.map((tag) => String(tag)).filter(Boolean) : [];
+          const tagsHtml = tags.length
+            ? `<span class="gallery-admin-tags">${tags
+                .map((tag) => `<span class="gallery-admin-tag">${escapeHtml(tag)}</span>`)
+                .join("")}</span>`
+            : '<span class="gallery-admin-untagged">未加标签</span>';
+          const description = String(photo.description || "").replace(/\s+/g, " ");
+          const meta = [photo.date || "", description].filter(Boolean).map(escapeHtml).join(" · ");
+          const thumbHtml = thumbUrl
+            ? originalUrl
+              ? `<a class="gallery-admin-thumb-link" href="${escapeHtml(originalUrl)}" target="_blank" rel="noopener noreferrer" aria-label="查看原图"><img class="gallery-admin-thumb" src="${escapeHtml(thumbUrl)}" alt="" loading="lazy"></a>`
+              : `<img class="gallery-admin-thumb" src="${escapeHtml(thumbUrl)}" alt="" loading="lazy">`
+            : '<span class="gallery-admin-thumb gallery-admin-thumb-empty" aria-hidden="true">图</span>';
+          return `<article class="gallery-admin-item gallery-staged-item">
+  ${thumbHtml}
+  <div class="manage-main">
+    <div class="manage-title">${tagsHtml} <span class="gallery-admin-badge">${escapeHtml(photo.category || "未分类")}</span> <span class="gallery-staged-badge">暂存</span></div>
+    <div class="manage-meta">${meta}</div>
+  </div>
+  <div class="manage-actions">
+    ${originalUrl ? `<a class="btn ghost small" href="${escapeHtml(originalUrl)}" target="_blank" rel="noopener noreferrer">查看原图</a>` : ""}
+    <button type="button" class="btn ghost small" data-gallery-staged-action="edit" data-index="${index}">编辑</button>
+    <button type="button" class="btn danger small" data-gallery-staged-action="delete" data-index="${index}">移除</button>
+  </div>
+</article>`;
+        })
+        .join("\n")
+    : '<p class="manage-empty">暂存区还是空的。填写上面的图片信息并点击“加入暂存区”，可以连续添加多张，最后一次性发布。</p>';
+  els.galleryPublishStaged.disabled = !items.length;
+  els.galleryClearStaged.disabled = !items.length;
+  els.galleryPublishStaged.textContent = items.length ? `发布暂存图片并推送（${items.length} 张）` : "发布暂存图片并推送";
+}
+
+function renderGalleryAdmin(gallery, staging) {
+  renderGalleryCategoryList(gallery, staging);
   renderGalleryCategoryOptions(gallery);
+  renderGalleryStaging(staging);
   renderGalleryPhotoList(gallery);
 }
 
@@ -691,7 +742,7 @@ async function refreshState(options = {}) {
   state.data = data;
   renderRepoInfo(data.repo);
   renderManage(data.entries);
-  renderGalleryAdmin(data.gallery);
+  renderGalleryAdmin(data.gallery, data.galleryStaging);
   renderFriendAdminList(data.friends);
   if (options.fillAbout) {
     els.aboutContent.value = (data.about && data.about.content) || "";
@@ -1109,10 +1160,17 @@ function resetGalleryCategoryForm() {
 }
 
 function applyGalleryPhotoMode() {
-  const editing = Number.isInteger(state.galleryPhotoEditingIndex);
-  els.galleryPhotoFormHeading.textContent = editing ? "编辑图片" : "添加图片";
-  els.gallerySubmit.textContent = editing ? "保存修改并推送" : "添加图片并推送";
+  const editingPublished = Number.isInteger(state.galleryPhotoEditingIndex);
+  const editingStaged = Number.isInteger(state.galleryStagedEditingIndex);
+  const editing = editingPublished || editingStaged;
+  els.galleryPhotoFormHeading.textContent = editingPublished ? "编辑图片" : editingStaged ? "编辑暂存图片" : "添加图片";
+  els.gallerySubmit.textContent = editingPublished ? "保存修改并推送" : editingStaged ? "保存到暂存区" : "加入暂存区";
   els.galleryCancelEdit.hidden = !editing;
+  if (els.galleryFormHint) {
+    els.galleryFormHint.textContent = editingPublished
+      ? "保存后会更新 content/gallery.json、重新生成 docs/ 并提交推送。"
+      : "加入暂存区不会立即推送；在暂存区点击“发布暂存图片并推送”后会统一提交推送。";
+  }
 }
 
 function galleryPhotoLabel(photo = {}) {
@@ -1137,6 +1195,7 @@ function updateGalleryPreview() {
 
 function resetGalleryPhotoForm() {
   state.galleryPhotoEditingIndex = null;
+  state.galleryStagedEditingIndex = null;
   els.galleryPhotoForm.reset();
   els.galleryDate.value = todayLocal();
   els.galleryFile.value = "";
@@ -1211,10 +1270,16 @@ async function handleDeleteGalleryCategory(name) {
     return;
   }
   const photoCount = gallery.photos.filter((photo) => photo.category === name).length;
-  if (photoCount > 0) {
+  const staging = Array.isArray(state.data.galleryStaging) ? state.data.galleryStaging : [];
+  const stagedCount = staging.filter((photo) => photo.category === name).length;
+  if (photoCount > 0 || stagedCount > 0) {
+    const detail =
+      stagedCount > 0
+        ? `${photoCount > 0 ? `${photoCount} 张图片和 ` : ""}${stagedCount} 张暂存图片`
+        : `${photoCount} 张图片`;
     showNotice({
       title: "分类还不能删除",
-      message: `分类“${name}”下还有 ${photoCount} 张图片，请先移动或删除这些图片，再回来删除分类。`,
+      message: `分类“${name}”下还有 ${detail}，请先移走或移除这些图片，再回来删除分类。`,
       type: "error"
     });
     return;
@@ -1252,6 +1317,7 @@ function loadGalleryPhoto(index) {
     return;
   }
 
+  state.galleryStagedEditingIndex = null;
   state.galleryPhotoEditingIndex = index;
   els.galleryUrl.value = photo.url || "";
   els.galleryThumb.value = photo.thumb || "";
@@ -1267,23 +1333,69 @@ function loadGalleryPhoto(index) {
   els.galleryTags.focus({ preventScroll: true });
 }
 
+function loadGalleryStagedPhoto(index) {
+  if (!state.data) return;
+  const staging = Array.isArray(state.data.galleryStaging) ? state.data.galleryStaging : [];
+  const photo = staging[index];
+  if (!photo) {
+    showNotice({ title: "找不到暂存图片", message: "它可能已经被移除，请刷新列表后再试。", type: "error" });
+    quietRefresh();
+    return;
+  }
+
+  state.galleryPhotoEditingIndex = null;
+  state.galleryStagedEditingIndex = index;
+  els.galleryUrl.value = photo.url || "";
+  els.galleryThumb.value = photo.thumb || "";
+  els.galleryTags.value = (Array.isArray(photo.tags) ? photo.tags : []).join(", ");
+  els.galleryDescription.value = photo.description || "";
+  els.galleryDate.value = photo.date || "";
+  applyGalleryPhotoMode();
+  renderGalleryCategoryOptions(state.data.gallery || { categories: [], photos: [] });
+  els.galleryCategory.value = photo.category || "";
+  updateGalleryPreview();
+  switchTab("gallery");
+  els.galleryPhotoForm.scrollIntoView({ behavior: "smooth", block: "start" });
+  els.galleryTags.focus({ preventScroll: true });
+}
+
 function handleGalleryPhotoCancel() {
   if (state.busy) return;
   resetGalleryPhotoForm();
   els.galleryUrl.focus();
 }
 
+async function fillMissingGalleryThumb(payload) {
+  if (!payload.thumb && payload.url.startsWith("/uploads/")) {
+    try {
+      const imageResponse = await fetch(payload.url);
+      if (imageResponse.ok) {
+        const thumbnail = await createGalleryThumbnail(await imageResponse.blob());
+        if (thumbnail) {
+          const thumbResult = await uploadGalleryImage(thumbnail, { thumbnail: true });
+          payload.thumb = thumbResult.url || "";
+          els.galleryThumb.value = payload.thumb;
+        }
+      }
+    } catch {
+      // 缩略图生成失败时继续保存原图，公开页会回退到原图
+    }
+  }
+  return payload;
+}
+
 async function handleGalleryPhotoSubmit(event) {
   event.preventDefault();
   if (state.busy) return;
+  const editingPublished = Number.isInteger(state.galleryPhotoEditingIndex);
+  const editingStaged = Number.isInteger(state.galleryStagedEditingIndex);
   const payload = {
     url: els.galleryUrl.value.trim(),
     thumb: els.galleryThumb.value.trim(),
     description: els.galleryDescription.value.trim(),
     tags: parseTagInput(els.galleryTags.value),
     category: els.galleryCategory.value,
-    date: els.galleryDate.value,
-    originalIndex: Number.isInteger(state.galleryPhotoEditingIndex) ? state.galleryPhotoEditingIndex : ""
+    date: els.galleryDate.value
   };
   if (!payload.url) {
     showNotice({ title: "还不能保存", message: "请先上传图片，或填写图片地址。", type: "info" });
@@ -1296,33 +1408,76 @@ async function handleGalleryPhotoSubmit(event) {
     return;
   }
 
-  const editing = Number.isInteger(state.galleryPhotoEditingIndex);
-  const message = editing
-    ? "将保存图库图片修改、重新生成图库页并推送到 GitHub，确定吗？"
-    : "将把图片添加到图库、重新生成图库页并推送到 GitHub，确定吗？";
+  if (editingPublished) {
+    payload.originalIndex = state.galleryPhotoEditingIndex;
+    const message = "将保存图库图片修改、重新生成图库页并推送到 GitHub，确定吗？";
+    if (!window.confirm(message)) return;
+
+    setBusy(true, "正在保存图片修改并推送到 GitHub…");
+    try {
+      await fillMissingGalleryThumb(payload);
+      const result = await apiJson("/api/gallery", payload);
+      resetGalleryPhotoForm();
+      showNotice({
+        title: "图库图片已更新",
+        message: `${result.message}${result.commit ? `（提交 ${result.commit}）` : ""}`,
+        type: "success"
+      });
+      await safeRefresh();
+    } catch (error) {
+      const data = (error && error.data) || {};
+      if (data.stage === "git-add" || data.stage === "git-commit" || data.stage === "push" || data.committed === true) {
+        resetGalleryPhotoForm();
+      }
+      showError(error);
+      await quietRefresh();
+    } finally {
+      setBusy(false);
+    }
+    return;
+  }
+
+  const editingStagedIndex = editingStaged ? state.galleryStagedEditingIndex : null;
+  setBusy(true, editingStaged ? "正在更新暂存图片…" : "正在加入暂存区…");
+  try {
+    await fillMissingGalleryThumb(payload);
+    const request = editingStagedIndex !== null ? { ...payload, index: editingStagedIndex } : payload;
+    const result = await apiJson("/api/gallery/staging", request);
+    resetGalleryPhotoForm();
+    const stagingCount = Array.isArray(result.galleryStaging) ? result.galleryStaging.length : 0;
+    showNotice({
+      title: editingStagedIndex !== null ? "暂存图片已更新" : "已加入暂存区",
+      message:
+        editingStagedIndex !== null
+          ? `暂存区的图片信息已更新，当前共暂存 ${stagingCount} 张。`
+          : `图片已加入暂存区，当前共暂存 ${stagingCount} 张。确认无误后点击“发布暂存图片并推送”，只会产生一次提交。`,
+      type: "success"
+    });
+    await safeRefresh();
+  } catch (error) {
+    showError(error);
+    await quietRefresh();
+  } finally {
+    setBusy(false);
+  }
+}
+
+async function handlePublishStagedGallery() {
+  if (state.busy || !state.data) return;
+  const staging = Array.isArray(state.data.galleryStaging) ? state.data.galleryStaging : [];
+  if (!staging.length) {
+    showNotice({ title: "暂存区为空", message: "请先添加图片到暂存区。", type: "info" });
+    return;
+  }
+  const message = `将把暂存区中的 ${staging.length} 张图片一起发布到图库，重新生成图库页并推送到 GitHub（只会产生 1 次提交），确定吗？`;
   if (!window.confirm(message)) return;
 
-  setBusy(true, editing ? "正在保存图片修改并推送到 GitHub…" : "正在添加图库图片并推送到 GitHub…");
+  setBusy(true, `正在发布 ${staging.length} 张暂存图片并推送到 GitHub…`);
   try {
-    if (!payload.thumb && payload.url.startsWith("/uploads/")) {
-      try {
-        const imageResponse = await fetch(payload.url);
-        if (imageResponse.ok) {
-          const thumbnail = await createGalleryThumbnail(await imageResponse.blob());
-          if (thumbnail) {
-            const thumbResult = await uploadGalleryImage(thumbnail, { thumbnail: true });
-            payload.thumb = thumbResult.url || "";
-            els.galleryThumb.value = payload.thumb;
-          }
-        }
-      } catch {
-        // 缩略图生成失败时继续保存原图，公开页会回退到原图
-      }
-    }
-    const result = await apiJson("/api/gallery", payload);
-    resetGalleryPhotoForm();
+    const result = await apiJson("/api/gallery/staging/publish", {});
+    if (Number.isInteger(state.galleryStagedEditingIndex)) resetGalleryPhotoForm();
     showNotice({
-      title: editing ? "图库图片已更新" : "图库图片已添加",
+      title: "暂存图片已发布",
       message: `${result.message}${result.commit ? `（提交 ${result.commit}）` : ""}`,
       type: "success"
     });
@@ -1332,6 +1487,52 @@ async function handleGalleryPhotoSubmit(event) {
     if (data.stage === "git-add" || data.stage === "git-commit" || data.stage === "push" || data.committed === true) {
       resetGalleryPhotoForm();
     }
+    showError(error);
+    await quietRefresh();
+  } finally {
+    setBusy(false);
+  }
+}
+
+async function handleDeleteGalleryStagedPhoto(index) {
+  if (state.busy || !state.data) return;
+  const staging = Array.isArray(state.data.galleryStaging) ? state.data.galleryStaging : [];
+  if (!staging[index]) {
+    showNotice({ title: "找不到暂存图片", message: "它可能已经被移除，请刷新列表后再试。", type: "error" });
+    quietRefresh();
+    return;
+  }
+
+  setBusy(true, "正在从暂存区移除图片…");
+  try {
+    await apiJson("/api/gallery/staging/delete", { index });
+    if (state.galleryStagedEditingIndex === index) resetGalleryPhotoForm();
+    else if (Number.isInteger(state.galleryStagedEditingIndex) && state.galleryStagedEditingIndex > index) {
+      state.galleryStagedEditingIndex -= 1;
+    }
+    showNotice({ title: "已从暂存区移除", message: "图片文件仍保留在本机 uploads 目录中。", type: "success" });
+    await safeRefresh();
+  } catch (error) {
+    showError(error);
+    await quietRefresh();
+  } finally {
+    setBusy(false);
+  }
+}
+
+async function handleClearGalleryStaging() {
+  if (state.busy || !state.data) return;
+  const staging = Array.isArray(state.data.galleryStaging) ? state.data.galleryStaging : [];
+  if (!staging.length) return;
+  if (!window.confirm(`确定清空暂存区中的 ${staging.length} 张图片吗？\n\n已上传到本机的图片文件不会删除。`)) return;
+
+  setBusy(true, "正在清空暂存区…");
+  try {
+    const result = await apiJson("/api/gallery/staging/clear", {});
+    if (Number.isInteger(state.galleryStagedEditingIndex)) resetGalleryPhotoForm();
+    showNotice({ title: "暂存区已清空", message: result.message, type: "success" });
+    await safeRefresh();
+  } catch (error) {
     showError(error);
     await quietRefresh();
   } finally {
@@ -1546,6 +1747,15 @@ function bindEvents() {
     if (button.dataset.galleryAction === "edit") loadGalleryPhoto(index);
     else if (button.dataset.galleryAction === "delete") handleDeleteGalleryPhoto(index);
   });
+  els.galleryStagingList.addEventListener("click", (event) => {
+    const button = event.target.closest("button[data-gallery-staged-action]");
+    if (!button) return;
+    const index = Number(button.dataset.index);
+    if (button.dataset.galleryStagedAction === "edit") loadGalleryStagedPhoto(index);
+    else if (button.dataset.galleryStagedAction === "delete") handleDeleteGalleryStagedPhoto(index);
+  });
+  els.galleryPublishStaged.addEventListener("click", handlePublishStagedGallery);
+  els.galleryClearStaged.addEventListener("click", handleClearGalleryStaging);
 
   els.newFriendBtn.addEventListener("click", handleNewFriend);
   els.friendForm.addEventListener("submit", handleFriendSubmit);

@@ -13,6 +13,7 @@ export const SITE_FILE = path.join(CONTENT_DIR, "site.json");
 export const ABOUT_FILE = path.join(CONTENT_DIR, "about.md");
 export const FRIENDS_FILE = path.join(CONTENT_DIR, "friends.json");
 export const GALLERY_FILE = path.join(CONTENT_DIR, "gallery.json");
+export const GALLERY_STAGING_FILE = path.join(CONTENT_DIR, "gallery-staging.json");
 
 export function toPosix(filePath) {
   return filePath.split(path.sep).join("/");

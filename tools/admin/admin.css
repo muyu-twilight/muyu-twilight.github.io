@@ -748,6 +748,56 @@ textarea {
   margin-bottom: 0;
 }
 
+.gallery-staging-card {
+  margin-bottom: 1.35rem;
+}
+
+.gallery-staging-card .section-note {
+  margin-bottom: 0.8rem;
+}
+
+.gallery-staging-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  margin-bottom: 0.85rem;
+}
+
+.gallery-staged-item {
+  border-style: dashed;
+}
+
+.gallery-staged-badge {
+  display: inline-block;
+  margin-left: 0.25rem;
+  padding: 0.05rem 0.45rem;
+  color: var(--accent);
+  background: var(--accent-soft);
+  border: 1px dashed var(--accent);
+  border-radius: 999px;
+  font-size: 0.68rem;
+  font-weight: 600;
+  vertical-align: 0.08em;
+  white-space: nowrap;
+}
+
+.gallery-staging-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.gallery-staging-actions .form-hint {
+  flex: 1 1 260px;
+  margin: 0;
+}
+
+.gallery-staging-actions .btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
 .gallery-admin-item {
   display: flex;
   flex-wrap: wrap;
