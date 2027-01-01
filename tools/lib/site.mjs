@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { copyFile, cp, mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { absoluteUrl, loadFriendsConfig, loadGalleryConfig, loadSiteConfig, readAbout } from "./config.mjs";
@@ -17,6 +17,19 @@ const NAV_ITEMS = [
   { key: "search", label: "搜索", href: "/search/" },
   { key: "about", label: "关于", href: "/about/" }
 ];
+
+function versionedAsset(fileName) {
+  try {
+    const hash = crypto.createHash("sha1").update(readFileSync(path.join(ASSETS_DIR, fileName))).digest("hex").slice(0, 8);
+    return `/assets/${fileName}?v=${hash}`;
+  } catch {
+    return `/assets/${fileName}`;
+  }
+}
+
+const ASSET_URLS = new Map(
+  ["site.css", "site.js", "friends.js", "gallery.js", "archive.js"].map((fileName) => [fileName, versionedAsset(fileName)])
+);
 
 function truncate(text, length) {
   const value = String(text ?? "");
@@ -162,7 +175,7 @@ function layout({ site, title = "", description = "", canonicalPath = "", active
   <meta property="og:description" content="${escapeHtml(desc)}">
   <meta property="og:type" content="${escapeHtml(type)}">
   ${canonical ? `<link rel="canonical" href="${escapeHtml(canonical)}">` : ""}
-  <link rel="stylesheet" href="/assets/site.css">
+  <link rel="stylesheet" href="${ASSET_URLS.get("site.css")}">
 </head>
 <body>
   <a class="skip-link" href="#main">跳到正文</a>
@@ -481,7 +494,7 @@ function renderArchivePage(posts, site) {
       : '<p class="empty">还没有文章。</p>'
   }
 </main>
-<script src="/assets/archive.js" defer></script>`;
+<script src="${ASSET_URLS.get("archive.js")}" defer></script>`;
   return layout({
     site,
     title: "归档",
@@ -604,7 +617,7 @@ function renderGalleryPage(gallery, site) {
       : '<p class="empty">图库里还没有图片。</p>'
   }
 </main>
-<script src="/assets/gallery.js" defer></script>`;
+<script src="${ASSET_URLS.get("gallery.js")}" defer></script>`;
   return layout({
     site,
     title: "图库",
@@ -692,7 +705,7 @@ function renderSearchPage(site) {
     description: "搜索站内文章",
     canonicalPath: "/search/",
     active: "search",
-    body: `${body}\n<script src="/assets/site.js" defer></script>`
+    body: `${body}\n<script src="${ASSET_URLS.get("site.js")}" defer></script>`
   });
 }
 
@@ -797,7 +810,7 @@ function renderFriendsPage(friendsConfig, site) {
     description: "友情链接与友链申请",
     canonicalPath: "/friends/",
     active: "friends",
-    body: `${body}\n<script src="/assets/friends.js" defer></script>`
+    body: `${body}\n<script src="${ASSET_URLS.get("friends.js")}" defer></script>`
   });
 }
 
@@ -1147,7 +1160,7 @@ function previewShell(site, contentHtml) {
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex, nofollow">
   <title>预览 · ${escapeHtml(site.title)}</title>
-  <link rel="stylesheet" href="/assets/site.css">
+  <link rel="stylesheet" href="${ASSET_URLS.get("site.css")}">
 </head>
 <body class="preview-mode">
   <main class="container narrow">
