@@ -8,15 +8,30 @@
   const cards = Array.from(page.querySelectorAll(".gallery-card"));
   if (!categoryButtons.length || !sections.length) return;
 
-  const lightbox = document.getElementById("gallery-lightbox");
-  const lightboxImage = document.getElementById("gallery-lightbox-image");
-  const lightboxStatus = document.getElementById("gallery-lightbox-status");
-  const lightboxTitle = document.getElementById("gallery-lightbox-title");
-  const lightboxClose = document.getElementById("gallery-lightbox-close");
+  const viewer = document.getElementById("gallery-viewer");
+  const viewerImage = document.getElementById("gallery-viewer-image");
+  const viewerStatus = document.getElementById("gallery-viewer-status");
+  const viewerIndex = document.getElementById("gallery-viewer-index");
+  const viewerSize = document.getElementById("gallery-viewer-size");
+  const viewerTags = document.getElementById("gallery-viewer-tags");
+  const viewerDescription = document.getElementById("gallery-viewer-description");
+  const viewerMeta = document.getElementById("gallery-viewer-meta");
+  const viewerStage = document.getElementById("gallery-viewer-stage");
+  const viewerPrev = document.getElementById("gallery-viewer-prev");
+  const viewerNext = document.getElementById("gallery-viewer-next");
+  const viewerClose = document.getElementById("gallery-viewer-close");
+  const viewerZoomOut = document.getElementById("gallery-viewer-zoom-out");
+  const viewerZoomReset = document.getElementById("gallery-viewer-zoom-reset");
+  const viewerZoomIn = document.getElementById("gallery-viewer-zoom-in");
+  const viewerOriginal = document.getElementById("gallery-viewer-original");
 
+  const ZOOM_LEVELS = [1, 1.5, 2, 3];
   let activeCategory = null;
   let activeTag = null;
-  let lastTrigger = null;
+  let currentIndex = -1;
+  let visibleCards = [];
+  let returnFocus = null;
+  let zoomIndex = 0;
 
   function escapeHtml(value) {
     return String(value ?? "").replace(/[&<>"']/g, (char) => {
@@ -109,6 +124,118 @@
     if (updateUrlAfter) updateUrl();
   }
 
+  function setZoom(index, resetScroll = true) {
+    zoomIndex = Math.max(0, Math.min(ZOOM_LEVELS.length - 1, index));
+    const zoom = ZOOM_LEVELS[zoomIndex];
+    if (viewerZoomReset) viewerZoomReset.textContent = `${Math.round(zoom * 100)}%`;
+    if (viewer) viewer.classList.toggle("is-zoomed", zoom > 1);
+    if (viewerImage) {
+      if (zoom === 1) viewerImage.style.removeProperty("width");
+      else viewerImage.style.width = `${Math.round(zoom * 100)}%`;
+    }
+    if (viewerZoomOut) viewerZoomOut.disabled = zoomIndex === 0;
+    if (viewerZoomIn) viewerZoomIn.disabled = zoomIndex === ZOOM_LEVELS.length - 1;
+    if (viewerStage && resetScroll) {
+      viewerStage.scrollTop = 0;
+      viewerStage.scrollLeft = 0;
+    }
+  }
+
+  function renderViewerInfo(card) {
+    if (!viewerTags || !viewerDescription || !viewerMeta) return;
+    const tags = tagsOf(card);
+    viewerTags.innerHTML = tags.map((tag) => `<span class="gallery-viewer-tag">${escapeHtml(tag)}</span>`).join("");
+    viewerTags.hidden = tags.length === 0;
+
+    const description = card.dataset.galleryDescription || "";
+    viewerDescription.textContent = description;
+    viewerDescription.hidden = !description;
+
+    const metaParts = [];
+    if (card.dataset.galleryCategory) {
+      metaParts.push(`<span class="gallery-viewer-category">${escapeHtml(card.dataset.galleryCategory)}</span>`);
+    }
+    if (card.dataset.galleryDate) {
+      metaParts.push(
+        `<time class="gallery-viewer-date" datetime="${escapeHtml(card.dataset.galleryDate)}">${escapeHtml(card.dataset.galleryDate)}</time>`
+      );
+    }
+    viewerMeta.innerHTML = metaParts.join('<span class="gallery-viewer-meta-sep" aria-hidden="true">·</span>');
+    viewerMeta.hidden = metaParts.length === 0;
+  }
+
+  function loadCurrentViewerImage() {
+    if (!viewer || !viewerImage) return;
+    const card = visibleCards[currentIndex];
+    if (!card) return;
+    const trigger = card.querySelector("[data-gallery-lightbox]");
+    if (!trigger) return;
+    const original = trigger.getAttribute("href") || "";
+    if (!original) return;
+    const thumbnail = trigger.querySelector("img");
+
+    if (viewerIndex) viewerIndex.textContent = `${currentIndex + 1} / ${visibleCards.length}`;
+    if (viewerSize) viewerSize.textContent = "读取中…";
+    if (viewerOriginal) viewerOriginal.href = original;
+    viewerImage.alt = (thumbnail && thumbnail.getAttribute("alt")) || "图库原图";
+    viewerImage.hidden = true;
+    viewerImage.removeAttribute("src");
+    if (viewerStatus) {
+      viewerStatus.textContent = "正在加载原图…";
+      viewerStatus.hidden = false;
+    }
+    renderViewerInfo(card);
+    setZoom(0);
+    viewerImage.src = original;
+  }
+
+  function openViewerAt(index, trigger) {
+    if (!viewer) return;
+    visibleCards = cards.filter((card) => !card.hidden);
+    if (!visibleCards.length) return;
+    currentIndex = Math.max(0, Math.min(visibleCards.length - 1, index));
+    returnFocus = trigger || null;
+    if (viewerPrev) viewerPrev.hidden = visibleCards.length <= 1;
+    if (viewerNext) viewerNext.hidden = visibleCards.length <= 1;
+    viewer.hidden = false;
+    document.body.classList.add("gallery-viewer-open");
+    loadCurrentViewerImage();
+    if (viewerClose) viewerClose.focus({ preventScroll: true });
+  }
+
+  function openViewerFromTrigger(trigger) {
+    const card = trigger.closest(".gallery-card");
+    if (!card) return;
+    visibleCards = cards.filter((item) => !item.hidden);
+    const index = visibleCards.indexOf(card);
+    if (index === -1) return;
+    openViewerAt(index, trigger);
+  }
+
+  function closeViewer() {
+    if (!viewer || !viewerImage) return;
+    viewer.hidden = true;
+    viewerImage.hidden = true;
+    viewerImage.removeAttribute("src");
+    viewerImage.style.removeProperty("width");
+    if (viewerStatus) viewerStatus.hidden = true;
+    if (viewerZoomReset) viewerZoomReset.textContent = "100%";
+    if (viewerZoomOut) viewerZoomOut.disabled = false;
+    if (viewerZoomIn) viewerZoomIn.disabled = false;
+    zoomIndex = 0;
+    viewer.classList.remove("is-zoomed");
+    document.body.classList.remove("gallery-viewer-open");
+    const target = returnFocus;
+    returnFocus = null;
+    if (target && typeof target.focus === "function") target.focus({ preventScroll: true });
+  }
+
+  function navigateViewer(delta) {
+    if (!viewer || viewer.hidden || visibleCards.length === 0) return;
+    currentIndex = (currentIndex + delta + visibleCards.length) % visibleCards.length;
+    loadCurrentViewerImage();
+  }
+
   for (const button of categoryButtons) {
     button.addEventListener("click", () => setCategory(categoryFromFilter(button)));
   }
@@ -130,68 +257,70 @@
     });
   }
 
-  function openLightbox(trigger) {
-    if (!lightbox || !lightboxImage || !lightboxStatus || !lightboxClose) return;
-    const original = trigger.getAttribute("href") || "";
-    if (!original) return;
-
-    lastTrigger = trigger;
-    const card = trigger.closest(".gallery-card");
-    const tags = card ? tagsOf(card) : [];
-    const thumbnail = trigger.querySelector("img");
-    if (lightboxTitle) lightboxTitle.textContent = tags.length ? tags.slice(0, 8).join("、") : "查看原图";
-    lightboxImage.alt = (thumbnail && thumbnail.getAttribute("alt")) || "图库原图";
-    lightboxImage.hidden = true;
-    lightboxImage.removeAttribute("src");
-    lightboxStatus.textContent = "正在加载原图…";
-    lightboxStatus.hidden = false;
-
-    lightbox.hidden = false;
-    document.body.classList.add("gallery-lightbox-open");
-    lightboxClose.focus({ preventScroll: true });
-    lightboxImage.src = original;
-  }
-
-  function closeLightbox() {
-    if (!lightbox || !lightboxImage) return;
-    lightbox.hidden = true;
-    lightboxImage.hidden = true;
-    lightboxImage.removeAttribute("src");
-    document.body.classList.remove("gallery-lightbox-open");
-    if (lastTrigger) lastTrigger.focus({ preventScroll: true });
-  }
-
-  if (lightbox && lightboxImage && lightboxStatus) {
-    lightboxImage.addEventListener("load", () => {
-      lightboxImage.hidden = false;
-      lightboxStatus.hidden = true;
+  if (viewer && viewerImage && viewerStatus) {
+    viewerImage.addEventListener("load", () => {
+      viewerImage.hidden = false;
+      viewerStatus.hidden = true;
+      if (viewerSize) viewerSize.textContent = `${viewerImage.naturalWidth} × ${viewerImage.naturalHeight}`;
     });
-    lightboxImage.addEventListener("error", () => {
-      lightboxImage.hidden = true;
-      lightboxStatus.textContent = "原图加载失败，请稍后重试。";
-      lightboxStatus.hidden = false;
+    viewerImage.addEventListener("error", () => {
+      viewerImage.hidden = true;
+      viewerStatus.textContent = "原图加载失败，请稍后重试。";
+      viewerStatus.hidden = false;
+      if (viewerSize) viewerSize.textContent = "加载失败";
     });
   }
 
   page.addEventListener("click", (event) => {
     const trigger = event.target.closest("[data-gallery-lightbox]");
-    if (!trigger || !lightbox) return;
+    if (!trigger || !viewer) return;
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
     event.preventDefault();
-    openLightbox(trigger);
+    openViewerFromTrigger(trigger);
   });
 
-  if (lightbox) {
-    lightbox.addEventListener("click", (event) => {
-      if (event.target.closest("[data-gallery-lightbox-close]")) closeLightbox();
-    });
+  if (viewer) {
+    if (viewerClose) viewerClose.addEventListener("click", closeViewer);
+    if (viewerPrev) viewerPrev.addEventListener("click", () => navigateViewer(-1));
+    if (viewerNext) viewerNext.addEventListener("click", () => navigateViewer(1));
+    if (viewerZoomOut) viewerZoomOut.addEventListener("click", () => setZoom(zoomIndex - 1));
+    if (viewerZoomIn) viewerZoomIn.addEventListener("click", () => setZoom(zoomIndex + 1));
+    if (viewerZoomReset) viewerZoomReset.addEventListener("click", () => setZoom(0));
+
     document.addEventListener("keydown", (event) => {
-      if (lightbox.hidden) return;
+      if (viewer.hidden) return;
       if (event.key === "Escape") {
-        closeLightbox();
-      } else if (event.key === "Tab" && lightboxClose) {
         event.preventDefault();
-        lightboxClose.focus();
+        closeViewer();
+        return;
+      }
+      if (event.key === "ArrowLeft") {
+        event.preventDefault();
+        navigateViewer(-1);
+        return;
+      }
+      if (event.key === "ArrowRight") {
+        event.preventDefault();
+        navigateViewer(1);
+        return;
+      }
+      if (event.key === "Tab") {
+        const focusable = Array.from(
+          viewer.querySelectorAll('button:not([disabled]):not([hidden]), a[href]')
+        ).filter((element) => element.getClientRects().length > 0);
+        if (!focusable.length) return;
+        const first = focusable[0];
+        const last = focusable[focusable.length - 1];
+        if (!viewer.contains(document.activeElement)) {
+          event.preventDefault();
+          first.focus();
+        } else if (event.shiftKey && document.activeElement === first) {
+          event.preventDefault();
+          last.focus();
+        } else if (!event.shiftKey && document.activeElement === last) {
+          event.preventDefault();
+          first.focus();
+        }
       }
     });
   }

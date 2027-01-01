@@ -535,21 +535,10 @@ function renderGalleryPage(gallery, site) {
         .map((photo) => {
           const alt = photo.tags.length ? `${photo.tags.join("、")} · ${category} 图库图片` : `${category} 图库图片`;
           const ariaLabel = photo.tags.length ? `查看原图：${photo.tags.join("、")}` : "查看原图";
-          const captionParts = [];
-          if (photo.tags.length) {
-            captionParts.push(
-              `<span class="gallery-card-tags">${photo.tags
-                .map((tag) => `<span class="gallery-tag">${escapeHtml(tag)}</span>`)
-                .join("")}</span>`
-            );
-          }
-          if (photo.description) captionParts.push(`<span class="gallery-card-desc">${escapeHtml(photo.description)}</span>`);
-          if (photo.date) captionParts.push(`<time class="gallery-card-date" datetime="${escapeHtml(photo.date)}">${escapeHtml(photo.date)}</time>`);
-          return `<figure class="gallery-card" data-gallery-category="${escapeHtml(category)}" data-gallery-tags="${escapeHtml(JSON.stringify(photo.tags))}">
+          return `<figure class="gallery-card" data-gallery-category="${escapeHtml(category)}" data-gallery-tags="${escapeHtml(JSON.stringify(photo.tags))}" data-gallery-description="${escapeHtml(photo.description || "")}" data-gallery-date="${escapeHtml(photo.date || "")}">
         <a class="gallery-card-image" href="${escapeHtml(photo.originalUrl)}" target="_blank" rel="noopener noreferrer" data-gallery-lightbox aria-label="${escapeHtml(ariaLabel)}">
           <img src="${escapeHtml(photo.thumbUrl)}" alt="${escapeHtml(alt)}" loading="lazy" decoding="async">
         </a>
-        ${captionParts.length ? `<figcaption class="gallery-caption">${captionParts.join("\n          ")}</figcaption>` : ""}
       </figure>`;
         })
         .filter(Boolean)
@@ -576,17 +565,40 @@ function renderGalleryPage(gallery, site) {
   <div class="gallery-sections" id="gallery-sections">
   ${sectionsHtml}
   </div>
-  <div class="gallery-lightbox" id="gallery-lightbox" hidden>
-    <div class="gallery-lightbox-backdrop" data-gallery-lightbox-close></div>
-    <section class="gallery-lightbox-panel" role="dialog" aria-modal="true" aria-labelledby="gallery-lightbox-title">
-      <header class="gallery-lightbox-head">
-        <span id="gallery-lightbox-title">查看原图</span>
-        <button type="button" class="gallery-lightbox-close" id="gallery-lightbox-close" data-gallery-lightbox-close>关闭</button>
+  <div class="gallery-viewer" id="gallery-viewer" hidden>
+    <section class="gallery-viewer-panel" role="dialog" aria-modal="true" aria-label="图库图片查看器">
+      <header class="gallery-viewer-top">
+        <div class="gallery-viewer-counter">
+          <span id="gallery-viewer-index">1 / 1</span>
+          <span class="gallery-viewer-divider" aria-hidden="true">·</span>
+          <span id="gallery-viewer-size" class="gallery-viewer-size">读取中…</span>
+        </div>
+        <button type="button" class="gallery-viewer-close" id="gallery-viewer-close" aria-label="关闭图片查看器" title="关闭">×</button>
       </header>
-      <div class="gallery-lightbox-stage">
-        <img id="gallery-lightbox-image" alt="" hidden>
-        <p class="gallery-lightbox-status" id="gallery-lightbox-status" role="status">正在加载原图…</p>
+      <div class="gallery-viewer-stage-wrap">
+        <div class="gallery-viewer-stage" id="gallery-viewer-stage">
+          <div class="gallery-viewer-canvas" id="gallery-viewer-canvas">
+            <img id="gallery-viewer-image" alt="" hidden>
+            <p class="gallery-viewer-status" id="gallery-viewer-status" role="status">正在加载原图…</p>
+          </div>
+        </div>
+        <button type="button" class="gallery-viewer-nav is-prev" id="gallery-viewer-prev" aria-label="上一张" title="上一张">‹</button>
+        <button type="button" class="gallery-viewer-nav is-next" id="gallery-viewer-next" aria-label="下一张" title="下一张">›</button>
       </div>
+      <footer class="gallery-viewer-footer">
+        <div class="gallery-viewer-toolbar" role="group" aria-label="图片缩放与原始文件">
+          <button type="button" class="gallery-viewer-tool" id="gallery-viewer-zoom-out" aria-label="缩小" title="缩小">−</button>
+          <button type="button" class="gallery-viewer-zoom" id="gallery-viewer-zoom-reset" title="点击恢复 100%">100%</button>
+          <button type="button" class="gallery-viewer-tool" id="gallery-viewer-zoom-in" aria-label="放大" title="放大">+</button>
+          <span class="gallery-viewer-tool-divider" aria-hidden="true"></span>
+          <a class="gallery-viewer-original" id="gallery-viewer-original" href="#" target="_blank" rel="noopener noreferrer">原图 <span aria-hidden="true">↗</span></a>
+        </div>
+        <div class="gallery-viewer-info">
+          <div class="gallery-viewer-tags" id="gallery-viewer-tags" hidden></div>
+          <p class="gallery-viewer-description" id="gallery-viewer-description" hidden></p>
+          <div class="gallery-viewer-meta" id="gallery-viewer-meta" hidden></div>
+        </div>
+      </footer>
     </section>
   </div>`
       : '<p class="empty">图库里还没有图片。</p>'
