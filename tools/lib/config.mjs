@@ -118,6 +118,22 @@ function normalizeGalleryTags(value) {
   return tags;
 }
 
+export function sortGalleryPhotos(photos) {
+  return (Array.isArray(photos) ? photos : [])
+    .map((photo, index) => ({ photo, index }))
+    .sort((a, b) => {
+      const dateA = String(a.photo?.date ?? "");
+      const dateB = String(b.photo?.date ?? "");
+      if (dateA !== dateB) {
+        if (!dateA) return 1;
+        if (!dateB) return -1;
+        return dateB.localeCompare(dateA);
+      }
+      return a.index - b.index;
+    })
+    .map((entry) => entry.photo);
+}
+
 export async function loadGalleryConfig() {
   let raw;
   try {
@@ -174,5 +190,5 @@ export async function loadGalleryConfig() {
     }
   }
 
-  return { categories, photos };
+  return { categories, photos: sortGalleryPhotos(photos) };
 }

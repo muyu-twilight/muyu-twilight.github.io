@@ -1,7 +1,15 @@
 import { existsSync } from "node:fs";
 import { readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { absoluteUrl, loadFriendsConfig, loadGalleryConfig, loadSiteConfig, readAbout, writeAbout } from "./config.mjs";
+import {
+  absoluteUrl,
+  loadFriendsConfig,
+  loadGalleryConfig,
+  loadSiteConfig,
+  readAbout,
+  sortGalleryPhotos,
+  writeAbout
+} from "./config.mjs";
 import { AppError } from "./errors.mjs";
 import { getRepoInfo, pushCurrentHead, stageCommitAndPush } from "./git.mjs";
 import { FRIENDS_FILE, GALLERY_FILE, ROOT, UPLOADS_DIR } from "./paths.mjs";
@@ -663,9 +671,10 @@ export async function saveGalleryPhoto(input = {}) {
     }
   }
 
-  const nextPhotos = [...photos];
+  let nextPhotos = [...photos];
   if (editingIndex === null) nextPhotos.push(fields);
   else nextPhotos[editingIndex] = fields;
+  nextPhotos = sortGalleryPhotos(nextPhotos);
   const previousRaw = await readFileOrNull(GALLERY_FILE);
   const nextGallery = { categories: [...config.categories], photos: nextPhotos };
 
@@ -690,7 +699,7 @@ export async function saveGalleryPhoto(input = {}) {
     ok: true,
     gallery: nextGallery,
     photo: fields,
-    index: editing ? editingIndex : nextPhotos.length - 1,
+    index: nextPhotos.indexOf(fields),
     committed: git.committed,
     pushed: git.pushed,
     commit: git.commit,
