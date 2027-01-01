@@ -14,7 +14,7 @@
   --code-block-bg: #1f2428;
   --code-block-text: #e6ebef;
   --radius: 12px;
-  --max-width: 880px;
+  --max-width: 980px;
   --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
 }
@@ -93,7 +93,7 @@ img {
 }
 
 .container.narrow {
-  max-width: 760px;
+  max-width: 860px;
 }
 
 .skip-link {
@@ -1386,8 +1386,8 @@ body.gallery-viewer-open {
 }
 
 .gallery-viewer.is-zoomed .gallery-viewer-canvas {
-  align-items: flex-start;
-  justify-content: flex-start;
+  align-items: safe center;
+  justify-content: safe center;
   height: auto;
   min-height: 100%;
 }
@@ -1444,9 +1444,10 @@ body.gallery-viewer-open {
   align-items: center;
   gap: 1rem;
   flex: none;
-  width: 100%;
+  width: min(900px, calc(100% - 2rem));
+  margin-inline: auto;
   max-height: 32vh;
-  padding: 0.6rem 1.2rem 0.8rem;
+  padding: 0.6rem 0.8rem 0.8rem;
   overflow: auto;
 }
 

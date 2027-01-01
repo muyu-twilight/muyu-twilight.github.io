@@ -27,6 +27,7 @@
 
   const MIN_ZOOM = 1;
   const MAX_ZOOM = 5;
+  const MIN_ITEMS_PER_ROW = 3;
   let activeCategory = null;
   let activeTag = null;
   let currentIndex = -1;
@@ -101,7 +102,7 @@
     let current = [];
     let currentRatio = 0;
     for (const entry of entries) {
-      if (current.length > 0) {
+      if (current.length >= MIN_ITEMS_PER_ROW) {
         const candidateWidth = targetHeight * (currentRatio + entry.ratio) + gap * current.length;
         if (candidateWidth > availableWidth + 0.5) {
           rows.push({ entries: current, ratio: currentRatio });
@@ -113,6 +114,12 @@
       currentRatio += entry.ratio;
     }
     if (current.length) rows.push({ entries: current, ratio: currentRatio });
+    if (rows.length > 1 && rows[rows.length - 1].entries.length < MIN_ITEMS_PER_ROW) {
+      const lastRow = rows.pop();
+      const previousRow = rows[rows.length - 1];
+      previousRow.entries.push(...lastRow.entries);
+      previousRow.ratio += lastRow.ratio;
+    }
 
     rows.forEach((row, rowIndex) => {
       const isLastRow = rowIndex === rows.length - 1;
@@ -466,7 +473,10 @@
           const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? viewerStage.clientHeight || 100 : 1;
           const delta = event.deltaY * unit;
           const factor = Math.exp(-delta * 0.0015);
-          setZoom(zoom * factor, { anchor: { x: event.clientX, y: event.clientY } });
+          const stageRect = viewerStage.getBoundingClientRect();
+          setZoom(zoom * factor, {
+            anchor: { x: stageRect.left + stageRect.width / 2, y: stageRect.top + stageRect.height / 2 }
+          });
         },
         { passive: false }
       );
