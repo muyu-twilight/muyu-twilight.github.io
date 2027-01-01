@@ -252,21 +252,19 @@ function renderPostCards(posts, ctx) {
         ? `<div class="tags">${post.tags.map((tag) => taxonomyLink(tag, ctx.tags, ctx)).join("")}</div>`
         : "";
       const summary = postSummary(post);
-      return `<article class="post-card${cover ? " has-cover" : ""}">
-  ${
-    cover
-      ? `<a class="post-card-cover" href="${href}" aria-label="${escapeHtml(post.title)}"><img src="${escapeHtml(cover)}" alt="" loading="lazy"></a>`
-      : ""
-  }
+      const pin = post.pinned ? '\n      <span class="pin-badge">置顶</span>' : "";
+      const summaryHtml = summary ? `\n    <p class="post-card-summary">${escapeHtml(summary)}</p>` : "";
+      const tagsHtml = tags ? `\n    ${tags}` : "";
+      return `<article class="post-card${cover ? " has-cover" : ""}">${
+        cover
+          ? `\n  <a class="post-card-cover" href="${href}" aria-label="${escapeHtml(post.title)}"><img src="${escapeHtml(cover)}" alt="" loading="lazy"></a>`
+          : ""
+      }
   <div class="post-card-body">
     <div class="post-meta">
-      <time datetime="${escapeHtml(post.date)}">${escapeHtml(displayDate(post.date))}</time>
-      ${category}
-      ${post.pinned ? '<span class="pin-badge">置顶</span>' : ""}
+      <time datetime="${escapeHtml(post.date)}">${escapeHtml(displayDate(post.date))}</time>${category}${pin}
     </div>
-    <h2 class="post-card-title"><a href="${href}">${escapeHtml(post.title)}</a></h2>
-    ${summary ? `<p class="post-card-summary">${escapeHtml(summary)}</p>` : ""}
-    ${tags}
+    <h2 class="post-card-title"><a href="${href}">${escapeHtml(post.title)}</a></h2>${summaryHtml}${tagsHtml}
   </div>
 </article>`;
     })
@@ -628,23 +626,65 @@ function renderGalleryPage(gallery, site) {
   });
 }
 
-function renderTermListPage(taxonomy, site, options) {
+function renderPostMonthFolds(posts, ctx) {
+  const groups = buildArchiveGroups(posts);
+  const selected = pickArchiveSelection(groups);
+
+  return groups.years
+    .map((year) => {
+      const yearOpen = Boolean(selected && selected.yearKey === year.key);
+      const monthsHtml = year.months
+        .map((month) => {
+          const monthOpen = Boolean(yearOpen && selected.monthKey === month.key);
+          return `<details class="archive-month" data-archive-month="${escapeHtml(month.key)}" name="term-months-${escapeHtml(year.key)}"${monthOpen ? " open" : ""}>
+          <summary class="archive-month-summary">
+            <span class="archive-month-label">${escapeHtml(month.label)}</span>
+            <span class="archive-month-count">${month.count} 篇</span>
+            <span class="archive-caret" aria-hidden="true"></span>
+          </summary>
+          <div class="term-fold-body">
+            ${renderPostCards(month.posts, ctx)}
+          </div>
+        </details>`;
+        })
+        .join("\n        ");
+      return `<details class="archive-year" data-archive-year="${escapeHtml(year.key)}" name="term-years"${yearOpen ? " open" : ""}>
+        <summary class="archive-year-summary">
+          <span class="archive-year-label">${escapeHtml(year.label)}</span>
+          <span class="archive-year-count">${year.count} 篇</span>
+          <span class="archive-caret" aria-hidden="true"></span>
+        </summary>
+        <div class="archive-year-body">
+        ${monthsHtml}
+        </div>
+      </details>`;
+    })
+    .join("\n    ");
+}
+
+function renderTermListPage(taxonomy, site, ctx, options) {
   const { title, kicker, active, canonicalPath, emptyText } = options;
-  const items = taxonomy.list
-    .map(
-      (item) => `<li>
-      <a href="${item.href}">${escapeHtml(item.name)}</a>
-      <span>${item.posts.length} 篇</span>
-    </li>`
-    )
-    .join("\n");
-  const body = `<main id="main" class="container narrow">
+  const folds = taxonomy.list
+    .map((item, index) => {
+      return `<details class="term-fold" name="term-folds" data-term-fold="${escapeHtml(item.name)}"${index === 0 ? " open" : ""}>
+    <summary class="term-fold-summary">
+      <span class="term-fold-label">${escapeHtml(item.name)}</span>
+      <span class="term-fold-count">${item.posts.length} 篇</span>
+      <span class="archive-caret" aria-hidden="true"></span>
+    </summary>
+    <div class="term-fold-body">
+      ${renderPostCards(item.posts, ctx)}
+    </div>
+  </details>`;
+    })
+    .join("\n  ");
+  const body = `<main id="main" class="container term-page" data-term-page="${escapeHtml(active)}">
   <header class="page-head">
     <p class="page-kicker">${escapeHtml(kicker)}</p>
     <h1>${escapeHtml(title)}</h1>
     <p>共 ${taxonomy.list.length} 个${escapeHtml(title)}。</p>
   </header>
-  ${taxonomy.list.length ? `<ul class="term-list">${items}</ul>` : `<p class="empty">${escapeHtml(emptyText)}</p>`}
+  ${taxonomy.list.length ? `<div class="term-folds">${folds}</div>` : `<p class="empty">${escapeHtml(emptyText)}</p>`}
 </main>`;
   return layout({ site, title, description: `${title}列表`, canonicalPath, active, body });
 }
@@ -657,9 +697,12 @@ function renderTermPage(item, taxonomy, site, ctx, options) {
     <h1>${escapeHtml(item.name)}</h1>
     <p>共 ${item.posts.length} 篇文章。</p>
   </header>
-  ${renderPostCards(item.posts, ctx)}
+  <div class="term-posts" data-term-folds>
+    ${renderPostMonthFolds(item.posts, ctx)}
+  </div>
   <p class="back-link"><a href="${backHref}">← ${escapeHtml(backLabel)}</a></p>
-</main>`;
+</main>
+<script src="${ASSET_URLS.get("archive.js")}" defer></script>`;
   return layout({
     site,
     title: `${kicker}：${item.name}`,
@@ -1053,7 +1096,7 @@ export async function buildSite() {
     await writeOut(
       staging,
       "categories/index.html",
-      renderTermListPage(ctx.categories, site, {
+      renderTermListPage(ctx.categories, site, ctx, {
         title: "分类",
         kicker: "Categories",
         active: "categories",
@@ -1064,7 +1107,7 @@ export async function buildSite() {
     await writeOut(
       staging,
       "tags/index.html",
-      renderTermListPage(ctx.tags, site, {
+      renderTermListPage(ctx.tags, site, ctx, {
         title: "标签",
         kicker: "Tags",
         active: "tags",
