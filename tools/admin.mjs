@@ -8,11 +8,15 @@ import {
   getAdminState,
   deleteEntry,
   deleteFriend,
+  deleteGalleryCategory,
+  deleteGalleryPhoto,
   publishAbout,
   publishPost,
   pushCurrent,
   saveDraft,
-  saveFriend
+  saveFriend,
+  saveGalleryCategory,
+  saveGalleryPhoto
 } from "./lib/actions.mjs";
 import { loadSiteConfig } from "./lib/config.mjs";
 import { AppError } from "./lib/errors.mjs";
@@ -232,7 +236,7 @@ async function handleUpload(req, res) {
     url: `/uploads/${year}/${month}/${fileName}`,
     name: originalName,
     size: buffer.length,
-    message: "图片已上传到本机。发布文章后才会随文章一起推送到远端。"
+    message: "图片已上传到本机。发布内容后才会随内容一起推送到远端。"
   };
 }
 
@@ -320,6 +324,26 @@ async function handleApiPost(req, res, pathname) {
     }
     case "/api/friend/delete": {
       const result = await runMutation(() => deleteFriend(body));
+      sendJson(res, 200, result);
+      return;
+    }
+    case "/api/gallery/category": {
+      const result = await runMutation(() => saveGalleryCategory(body));
+      sendJson(res, 200, result);
+      return;
+    }
+    case "/api/gallery/category/delete": {
+      const result = await runMutation(() => deleteGalleryCategory(body));
+      sendJson(res, 200, result);
+      return;
+    }
+    case "/api/gallery": {
+      const result = await runMutation(() => saveGalleryPhoto(body));
+      sendJson(res, 200, result);
+      return;
+    }
+    case "/api/gallery/delete": {
+      const result = await runMutation(() => deleteGalleryPhoto(body));
       sendJson(res, 200, result);
       return;
     }

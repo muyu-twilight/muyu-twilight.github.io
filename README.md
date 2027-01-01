@@ -19,7 +19,7 @@ npm run admin
 - 写文章 → 预览 → 保存草稿或“发布并推送”
 - “发布并推送”会把文章写入 `content/posts/`，重建 `docs/`，并自动执行 `git add`、`git commit`、`git push`
 - 草稿只保存在本机；预览不会写入站点或提交；草稿在发布前不会推送
-- 支持上传图片、编辑和删除文章、编辑关于页、管理友链
+- 支持上传图片、编辑和删除文章、编辑关于页、管理友链和图库
 - 仅生成站点不推送：`npm run build`
 - 换端口启动：`$env:PORT=4500; npm run admin`
 
@@ -47,6 +47,7 @@ git push -u origin main
 content/site.json   站点标题、作者、简介、网址
 content/about.md    关于页
 content/friends.json 友链列表与 GitHub 申请仓库
+content/gallery.json 图库分类和图片
 content/posts/      已发布文章
 content/drafts/     草稿（仅本机，不进入 Git）
 content/uploads/    上传的图片（被发布内容引用后才进入 Git）
@@ -98,6 +99,31 @@ pinned: false
 访客可以复制本站信息，填写自己的站点资料后一键打开预填好的 GitHub Issue 提交申请。`repository` 对应的仓库需要开启 Issues；留空时隐藏 GitHub 提交按钮，但“仅复制申请文本”仍可使用。
 
 提交友链申请不需要先添加本站友链；头像可以留空，留空时友链卡片会显示站点名称首字的圆角文字头像。
+
+## 图库
+
+`/gallery/` 页面按分类展示图片，支持按分类筛选。图库数据保存在 `content/gallery.json`：
+
+```json
+{
+  "categories": ["日常", "风景"],
+  "photos": [
+    {
+      "url": "/uploads/2027/01/example.png",
+      "title": "标题",
+      "description": "描述",
+      "category": "日常",
+      "date": "2027-01-01"
+    }
+  ]
+}
+```
+
+图片地址支持 `/uploads/` 本地上传路径或 http(s) 外链；标题、描述和日期可以留空。空分类不会出现在公开图库页，但会保留在本机写作台里。写作台“图库管理”可以添加、重命名、删除分类，也可以上传、编辑和删除图片；保存后会自动重建站点并提交推送。删除分类前需要先移走该分类下的图片，删除图片不会删除本机 `content/uploads/` 中的原图。图库引用的本地上传原图会随图库一起纳入 Git 提交。
+
+## 归档
+
+`/archive/` 按年份和月份折叠展示文章。默认展开当前年份和当前月份；如果当前年月没有文章，会回退到最近有文章的年月。页面左侧的“快捷跳转日期”只列出有文章更新的年份和月份，点击后会自动收起其他年份和月份，只展开所选年月。
 
 ## 注意事项
 

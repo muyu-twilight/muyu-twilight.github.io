@@ -2,7 +2,7 @@ import crypto from "node:crypto";
 import { existsSync } from "node:fs";
 import { copyFile, cp, mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { absoluteUrl, loadFriendsConfig, loadSiteConfig, readAbout } from "./config.mjs";
+import { absoluteUrl, loadFriendsConfig, loadGalleryConfig, loadSiteConfig, readAbout } from "./config.mjs";
 import { escapeHtml, markdownToPlainText, renderMarkdown } from "./markdown.mjs";
 import { listEntries } from "./post.mjs";
 import { ASSETS_DIR, CONTENT_DIR, DOCS_DIR, ROOT } from "./paths.mjs";
@@ -12,6 +12,7 @@ const NAV_ITEMS = [
   { key: "archive", label: "归档", href: "/archive/" },
   { key: "categories", label: "分类", href: "/categories/" },
   { key: "tags", label: "标签", href: "/tags/" },
+  { key: "gallery", label: "图库", href: "/gallery/" },
   { key: "friends", label: "友链", href: "/friends/" },
   { key: "search", label: "搜索", href: "/search/" },
   { key: "about", label: "关于", href: "/about/" }
@@ -63,6 +64,14 @@ function safeFriendAvatar(raw) {
   if (!url) return "";
   if (/^https?:\/\//i.test(url)) return /[\u0000-\u001f\u007f\s]/.test(url) ? "" : url;
   if ((url.startsWith("/uploads/") || url.startsWith("/assets/")) && !url.includes("..")) return url;
+  return "";
+}
+
+function safeGalleryImage(raw) {
+  const url = String(raw ?? "").trim();
+  if (!url || /[\u0000-\u001f\u007f\s]/.test(url)) return "";
+  if (/^https?:\/\//i.test(url)) return url;
+  if (url.startsWith("/uploads/") && !url.includes("..")) return url;
   return "";
 }
 
@@ -300,41 +309,266 @@ function renderPostPage(post, site, ctx) {
   });
 }
 
-function renderArchivePage(posts, site) {
-  const groups = new Map();
+function buildArchiveGroups(posts) {
+  const yearMap = new Map();
   for (const post of posts) {
-    const year = post.date ? post.date.slice(0, 4) : "未注明日期";
-    if (!groups.has(year)) groups.set(year, []);
-    groups.get(year).push(post);
+    const date = String(post.date ?? "");
+    const hasDate = /^\d{4}-\d{2}-\d{2}$/.test(date);
+    const yearKey = hasDate ? date.slice(0, 4) : "undated";
+    const monthKey = hasDate ? date.slice(0, 7) : "undated";
+    if (!yearMap.has(yearKey)) yearMap.set(yearKey, new Map());
+    const months = yearMap.get(yearKey);
+    if (!months.has(monthKey)) months.set(monthKey, []);
+    months.get(monthKey).push(post);
   }
-  const years = [...groups.keys()].sort((a, b) => b.localeCompare(a));
 
-  const groupedHtml = years
-    .map(
-      (year) => `<section class="archive-year">
-    <h2>${escapeHtml(year)} <span>${groups.get(year).length} 篇</span></h2>
-    <ul class="archive-list">
-      ${groups
-        .get(year)
-        .map((post) => {
-          const category = post.category ? `<span class="archive-category">${escapeHtml(post.category)}</span>` : "";
-          return `<li><time datetime="${escapeHtml(post.date)}">${escapeHtml(post.date ? post.date.slice(5) : "--")}</time><a href="/posts/${encodeURIComponent(post.slug)}/">${escapeHtml(post.title)}</a>${category}</li>`;
+  const sortKeysDesc = (a, b) => {
+    if (a === "undated" && b === "undated") return 0;
+    if (a === "undated") return 1;
+    if (b === "undated") return -1;
+    return b.localeCompare(a);
+  };
+
+  const years = [...yearMap.entries()]
+    .map(([yearKey, monthMap]) => {
+      const months = [...monthMap.entries()]
+        .map(([monthKey, monthPosts]) => ({
+          key: monthKey,
+          label: monthKey === "undated" ? "未注明月份" : `${Number(monthKey.slice(5, 7))} 月`,
+          domId: monthKey === "undated" ? `archive-month-${yearKey}-undated` : `archive-month-${monthKey}`,
+          posts: monthPosts,
+          count: monthPosts.length
+        }))
+        .sort((a, b) => sortKeysDesc(a.key, b.key));
+      return {
+        key: yearKey,
+        label: yearKey === "undated" ? "未注明日期" : yearKey,
+        months,
+        count: months.reduce((total, month) => total + month.count, 0)
+      };
+    })
+    .sort((a, b) => sortKeysDesc(a.key, b.key));
+
+  return { years };
+}
+
+function pickArchiveSelection(groups, now = new Date()) {
+  const validYears = groups.years.filter((year) => /^\d{4}$/.test(year.key));
+  const currentYear = String(now.getFullYear());
+  const currentMonth = `${currentYear}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+
+  const defaultMonth = (year, preferredMonth = "") => {
+    return (
+      year.months.find((month) => month.key === preferredMonth) ||
+      year.months.find((month) => /^\d{4}-\d{2}$/.test(month.key)) ||
+      year.months[0] ||
+      null
+    );
+  };
+
+  const currentYearGroup = validYears.find((year) => year.key === currentYear);
+  if (currentYearGroup) {
+    const month = defaultMonth(currentYearGroup, currentMonth);
+    if (month) return { yearKey: currentYearGroup.key, monthKey: month.key };
+  }
+
+  for (const year of validYears) {
+    const month = defaultMonth(year);
+    if (month) return { yearKey: year.key, monthKey: month.key };
+  }
+
+  const fallbackYear = groups.years[0];
+  if (fallbackYear && fallbackYear.months[0]) {
+    return { yearKey: fallbackYear.key, monthKey: fallbackYear.months[0].key };
+  }
+  return null;
+}
+
+function renderArchiveJump(groups, selected) {
+  const jumpYears = groups.years
+    .filter((year) => /^\d{4}$/.test(year.key))
+    .map((year) => ({
+      ...year,
+      months: year.months.filter((month) => /^\d{4}-\d{2}$/.test(month.key))
+    }))
+    .filter((year) => year.months.length > 0);
+
+  const yearsHtml = jumpYears
+    .map((year) => {
+      const expanded = Boolean(selected && selected.yearKey === year.key);
+      const monthsHtml = year.months
+        .map((month) => {
+          const active = Boolean(expanded && selected.monthKey === month.key);
+          return `<button type="button" class="archive-jump-month${active ? " is-active" : ""}" data-jump-year="${escapeHtml(year.key)}" data-jump-month="${escapeHtml(month.key)}"${active ? ' aria-current="date"' : ""}><span>${escapeHtml(month.label)}</span><span class="archive-jump-month-count">${month.count}</span></button>`;
         })
-        .join("\n      ")}
-    </ul>
-  </section>`
-    )
-    .join("\n");
+        .join("\n          ");
+      return `<div class="archive-jump-year">
+        <button type="button" class="archive-jump-year-btn" data-jump-year="${escapeHtml(year.key)}" aria-expanded="${expanded ? "true" : "false"}" aria-controls="archive-jump-months-${escapeHtml(year.key)}">
+          <span class="archive-jump-year-label">${escapeHtml(year.label)}</span>
+          <span class="archive-jump-year-count">${year.count}</span>
+          <span class="archive-caret" aria-hidden="true"></span>
+        </button>
+        <div class="archive-jump-months" id="archive-jump-months-${escapeHtml(year.key)}"${expanded ? "" : " hidden"}>
+          ${monthsHtml}
+        </div>
+      </div>`;
+    })
+    .join("\n      ");
 
-  const body = `<main id="main" class="container narrow">
+  return `<details class="archive-jump" open>
+    <summary class="archive-jump-summary"><span>快捷跳转日期</span><span class="archive-caret" aria-hidden="true"></span></summary>
+    <div class="archive-jump-body">
+      ${yearsHtml || '<p class="archive-jump-empty">还没有可跳转的年月。</p>'}
+    </div>
+  </details>`;
+}
+
+function renderArchivePage(posts, site) {
+  const groups = buildArchiveGroups(posts);
+  const selected = pickArchiveSelection(groups);
+
+  const yearsHtml = groups.years
+    .map((year) => {
+      const yearOpen = Boolean(selected && selected.yearKey === year.key);
+      const monthsHtml = year.months
+        .map((month) => {
+          const monthOpen = Boolean(yearOpen && selected.monthKey === month.key);
+          const listHtml = month.posts
+            .map((post) => {
+              const category = post.category ? `<span class="archive-category">${escapeHtml(post.category)}</span>` : "";
+              return `<li><time datetime="${escapeHtml(post.date)}">${escapeHtml(post.date ? post.date.slice(5) : "--")}</time><a href="/posts/${encodeURIComponent(post.slug)}/">${escapeHtml(post.title)}</a>${category}</li>`;
+            })
+            .join("\n            ");
+          return `<details class="archive-month" id="${escapeHtml(month.domId)}" data-archive-month="${escapeHtml(month.key)}" name="archive-months-${escapeHtml(year.key)}"${monthOpen ? " open" : ""}>
+          <summary class="archive-month-summary">
+            <span class="archive-month-label">${escapeHtml(month.label)}</span>
+            <span class="archive-month-count">${month.count} 篇</span>
+            <span class="archive-caret" aria-hidden="true"></span>
+          </summary>
+          <ul class="archive-list">
+            ${listHtml}
+          </ul>
+        </details>`;
+        })
+        .join("\n        ");
+      return `<details class="archive-year" data-archive-year="${escapeHtml(year.key)}" name="archive-years"${yearOpen ? " open" : ""}>
+        <summary class="archive-year-summary">
+          <span class="archive-year-label">${escapeHtml(year.label)}</span>
+          <span class="archive-year-count">${year.count} 篇</span>
+          <span class="archive-caret" aria-hidden="true"></span>
+        </summary>
+        <div class="archive-year-body">
+        ${monthsHtml}
+        </div>
+      </details>`;
+    })
+    .join("\n    ");
+
+  const body = `<main id="main" class="container archive-container" data-archive-page>
   <header class="page-head">
     <p class="page-kicker">Archive</p>
     <h1>归档</h1>
-    <p>按年份整理，共 ${posts.length} 篇文章。</p>
+    <p>按年份和月份整理，共 ${posts.length} 篇文章。</p>
   </header>
-  ${posts.length ? groupedHtml : '<p class="empty">还没有文章。</p>'}
-</main>`;
-  return layout({ site, title: "归档", description: `全部文章按年份归档，共 ${posts.length} 篇。`, canonicalPath: "/archive/", active: "archive", body });
+  ${
+    posts.length
+      ? `<div class="archive-layout">
+    ${renderArchiveJump(groups, selected)}
+    <div class="archive-content" aria-label="文章归档">
+      ${yearsHtml}
+    </div>
+  </div>`
+      : '<p class="empty">还没有文章。</p>'
+  }
+</main>
+<script src="/assets/archive.js" defer></script>`;
+  return layout({
+    site,
+    title: "归档",
+    description: `全部文章按年份和月份归档，共 ${posts.length} 篇。`,
+    canonicalPath: "/archive/",
+    active: "archive",
+    body
+  });
+}
+
+function renderGalleryPage(gallery, site) {
+  const categoryList = Array.isArray(gallery.categories) ? gallery.categories : [];
+  const photos = Array.isArray(gallery.photos) ? gallery.photos : [];
+  const groups = new Map();
+  for (const category of categoryList) groups.set(category, []);
+  for (const photo of photos) {
+    if (!groups.has(photo.category)) groups.set(photo.category, []);
+    groups.get(photo.category).push(photo);
+  }
+  const visibleGroups = [...groups.entries()].filter(([, items]) => items.length > 0);
+
+  const filtersHtml = visibleGroups.length
+    ? `<div class="gallery-filters" role="group" aria-label="按分类筛选">
+    <button type="button" class="gallery-filter is-active" data-gallery-filter="all" aria-pressed="true">全部 <span>${photos.length}</span></button>
+    ${visibleGroups
+      .map(
+        ([category, items]) =>
+          `<button type="button" class="gallery-filter" data-gallery-filter="category:${escapeHtml(category)}" aria-pressed="false">${escapeHtml(category)} <span>${items.length}</span></button>`
+      )
+      .join("\n    ")}
+  </div>`
+    : "";
+
+  const sectionsHtml = visibleGroups
+    .map(([category, items]) => {
+      const cards = items
+        .map((photo) => {
+          const url = safeGalleryImage(photo.url);
+          if (!url) return "";
+          const title = photo.title || "";
+          const alt = title || `${category} 图库图片`;
+          const captionParts = [];
+          if (title) captionParts.push(`<span class="gallery-card-title">${escapeHtml(title)}</span>`);
+          if (photo.description) captionParts.push(`<span class="gallery-card-desc">${escapeHtml(photo.description)}</span>`);
+          if (photo.date) captionParts.push(`<time class="gallery-card-date" datetime="${escapeHtml(photo.date)}">${escapeHtml(photo.date)}</time>`);
+          return `<figure class="gallery-card">
+        <a class="gallery-card-image" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer" aria-label="查看大图：${escapeHtml(alt)}">
+          <img src="${escapeHtml(url)}" alt="${escapeHtml(alt)}" loading="lazy">
+        </a>
+        ${captionParts.length ? `<figcaption class="gallery-caption">${captionParts.join("\n          ")}</figcaption>` : ""}
+      </figure>`;
+        })
+        .filter(Boolean)
+        .join("\n      ");
+      return `<section class="gallery-section" data-gallery-category="${escapeHtml(category)}" data-gallery-count="${items.length}">
+    <div class="section-heading"><h2>${escapeHtml(category)}</h2><span>${items.length} 张</span></div>
+    <div class="gallery-grid">
+      ${cards}
+    </div>
+  </section>`;
+    })
+    .join("\n  ");
+
+  const body = `<main id="main" class="container" data-gallery-page>
+  <header class="page-head">
+    <p class="page-kicker">Gallery</p>
+    <h1>图库</h1>
+    <p>按分类整理，共 ${photos.length} 张图片。</p>
+  </header>
+  ${
+    visibleGroups.length
+      ? `${filtersHtml}
+  <div class="gallery-sections" id="gallery-sections">
+  ${sectionsHtml}
+  </div>`
+      : '<p class="empty">图库里还没有图片。</p>'
+  }
+</main>
+<script src="/assets/gallery.js" defer></script>`;
+  return layout({
+    site,
+    title: "图库",
+    description: `全部图片按分类整理，共 ${photos.length} 张。`,
+    canonicalPath: "/gallery/",
+    active: "gallery",
+    body
+  });
 }
 
 function renderTermListPage(taxonomy, site, options) {
@@ -741,6 +975,7 @@ export async function buildSite() {
   const site = await loadSiteConfig();
   const about = await readAbout();
   const friendsConfig = await loadFriendsConfig();
+  const gallery = await loadGalleryConfig();
   const { posts } = await listEntries();
   const ctx = { ...buildTaxonomies(posts), posts };
 
@@ -783,6 +1018,7 @@ export async function buildSite() {
     await writeOut(staging, "search/index.html", renderSearchPage(site));
     await writeOut(staging, "about/index.html", renderAboutPage(about, site));
     await writeOut(staging, "friends/index.html", renderFriendsPage(friendsConfig, site));
+    await writeOut(staging, "gallery/index.html", renderGalleryPage(gallery, site));
     await writeOut(staging, "404.html", render404Page(site, ctx));
     await writeOut(staging, "search-index.json", JSON.stringify(buildSearchIndex(posts, ctx)));
 
@@ -820,6 +1056,10 @@ export async function buildSite() {
       const friendAvatar = safeFriendAvatar(friend.avatar);
       if (friendAvatar.startsWith("/uploads/")) uploadRefs.add(friendAvatar);
     }
+    for (const photo of gallery.photos) {
+      const galleryImage = safeGalleryImage(photo.url);
+      if (galleryImage.startsWith("/uploads/")) uploadRefs.add(galleryImage);
+    }
 
     for (const ref of uploadRefs) {
       const source = path.join(CONTENT_DIR, ref.slice(1));
@@ -843,6 +1083,7 @@ export async function buildSite() {
       posts: posts.length,
       categories: ctx.categories.list.length,
       tags: ctx.tags.list.length,
+      gallery: gallery.photos.length,
       uploadRefs: [...uploadRefs],
       warnings
     };

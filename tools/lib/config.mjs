@@ -1,5 +1,5 @@
 import { readFile, writeFile } from "node:fs/promises";
-import { ABOUT_FILE, FRIENDS_FILE, SITE_FILE } from "./paths.mjs";
+import { ABOUT_FILE, FRIENDS_FILE, GALLERY_FILE, SITE_FILE } from "./paths.mjs";
 
 const DEFAULT_SITE = {
   title: "我的博客",
@@ -85,4 +85,73 @@ export async function loadFriendsConfig() {
     : [];
 
   return { repository, friends };
+}
+
+function normalizeGalleryCategoryName(value) {
+  return String(value ?? "").replace(/\s+/g, " ").trim();
+}
+
+function normalizeGalleryDate(value) {
+  const date = String(value ?? "").trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return "";
+  const parsed = new Date(`${date}T00:00:00Z`);
+  return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === date ? date : "";
+}
+
+export async function loadGalleryConfig() {
+  let raw;
+  try {
+    raw = await readFile(GALLERY_FILE, "utf8");
+  } catch (error) {
+    if (error && error.code === "ENOENT") return { categories: [], photos: [] };
+    throw error;
+  }
+
+  let parsed;
+  try {
+    parsed = JSON.parse(raw.replace(/^\uFEFF/, ""));
+  } catch (error) {
+    throw new Error(`content/gallery.json 不是合法的 JSON：${error.message}`);
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new Error("content/gallery.json 顶层必须是对象");
+  }
+
+  const categories = [];
+  const categoryKeys = new Set();
+  const addCategory = (rawName) => {
+    const name = normalizeGalleryCategoryName(rawName);
+    if (!name) return "";
+    const key = name.toLowerCase();
+    if (categoryKeys.has(key)) return categories.find((item) => item.toLowerCase() === key) || name;
+    categoryKeys.add(key);
+    categories.push(name);
+    return name;
+  };
+
+  if (Array.isArray(parsed.categories)) {
+    for (const item of parsed.categories) {
+      if (typeof item === "string") addCategory(item);
+      else if (item && typeof item === "object") addCategory(item.name);
+    }
+  }
+
+  const photos = [];
+  if (Array.isArray(parsed.photos)) {
+    for (const item of parsed.photos) {
+      if (!item || typeof item !== "object") continue;
+      const url = String(item.url ?? "").trim();
+      const categoryName = addCategory(item.category);
+      if (!url || !categoryName) continue;
+      photos.push({
+        url,
+        title: String(item.title ?? "").trim(),
+        description: String(item.description ?? "").trim(),
+        category: categoryName,
+        date: normalizeGalleryDate(item.date)
+      });
+    }
+  }
+
+  return { categories, photos };
 }

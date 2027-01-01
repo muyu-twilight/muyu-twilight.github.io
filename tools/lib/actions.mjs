@@ -1,14 +1,15 @@
 import { existsSync } from "node:fs";
 import { readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { absoluteUrl, loadFriendsConfig, loadSiteConfig, readAbout, writeAbout } from "./config.mjs";
+import { absoluteUrl, loadFriendsConfig, loadGalleryConfig, loadSiteConfig, readAbout, writeAbout } from "./config.mjs";
 import { AppError } from "./errors.mjs";
 import { getRepoInfo, pushCurrentHead, stageCommitAndPush } from "./git.mjs";
-import { FRIENDS_FILE, ROOT } from "./paths.mjs";
+import { FRIENDS_FILE, GALLERY_FILE, ROOT, UPLOADS_DIR } from "./paths.mjs";
 import {
   assertValidSlug,
   draftExists,
   generateUniqueSlug,
+  isValidDate,
   listEntries,
   normalizePostInput,
   normalizeSlugInput,
@@ -66,19 +67,21 @@ function attachSlug(error, slug, extra = {}) {
 }
 
 export async function getAdminState() {
-  const [entries, about, site, repo, friends] = await Promise.all([
+  const [entries, about, site, repo, friends, gallery] = await Promise.all([
     listEntries(),
     readAbout(),
     loadSiteConfig(),
     getRepoInfo(),
-    loadFriendsConfig()
+    loadFriendsConfig(),
+    loadGalleryConfig()
   ]);
   return {
     site,
     about: { content: about },
     entries,
     repo,
-    friends
+    friends,
+    gallery
   };
 }
 
@@ -436,6 +439,284 @@ export async function deleteFriend(input = {}) {
     pushed: git.pushed,
     commit: git.commit,
     message,
+    detail: git.output
+  };
+}
+
+function normalizeGalleryCategoryName(value) {
+  const raw = String(value ?? "");
+  if (/[\r\n]/.test(raw)) throw new AppError("分类名称不能换行");
+  const name = raw.replace(/\s+/g, " ").trim();
+  if (!name) throw new AppError("请填写分类名称");
+  if (name.length > 40) throw new AppError("分类名称最多 40 个字符");
+  return name;
+}
+
+function normalizeGalleryImageUrl(value) {
+  const url = String(value ?? "").trim();
+  if (!url) throw new AppError("请先上传图片，或填写图片地址");
+  if (url.length > 500) throw new AppError("图片地址最多 500 个字符");
+  if (/[\u0000-\u001f\u007f\s]/.test(url)) throw new AppError("图片地址不能包含空白或控制字符");
+  if (/^https?:\/\//i.test(url)) {
+    if (!isHttpUrl(url)) throw new AppError("图片地址需要是有效的 http:// 或 https:// 地址");
+    return url;
+  }
+  if (url.startsWith("/uploads/") && !url.includes("..")) {
+    const uploadsRoot = path.resolve(UPLOADS_DIR);
+    const source = path.resolve(uploadsRoot, url.slice("/uploads/".length));
+    if (!source.startsWith(`${uploadsRoot}${path.sep}`) || !existsSync(source)) {
+      throw new AppError("找不到这张本地图片，请重新上传或检查图片地址");
+    }
+    return url;
+  }
+  throw new AppError("图片地址需为 /uploads/ 开头的本地上传地址，或 http(s) 外链");
+}
+
+function normalizeGalleryPhotoInput(input = {}) {
+  const url = normalizeGalleryImageUrl(input.url);
+  const category = normalizeGalleryCategoryName(input.category);
+
+  const title = String(input.title ?? "").trim();
+  if (title.length > 80) throw new AppError("图片标题最多 80 个字符");
+  if (/[\r\n]/.test(title)) throw new AppError("图片标题不能换行");
+
+  const description = String(input.description ?? "").replace(/\r\n?/g, "\n").trim();
+  if (description.length > 300) throw new AppError("图片描述最多 300 个字符");
+
+  const date = String(input.date ?? "").trim();
+  if (date && !isValidDate(date)) throw new AppError("请填写正确的图片日期（格式：YYYY-MM-DD）");
+
+  return { url, title, description, category, date };
+}
+
+async function writeGalleryConfig(config) {
+  const content = `${JSON.stringify({ categories: config.categories, photos: config.photos }, null, 2)}\n`;
+  await writeFile(GALLERY_FILE, content, "utf8");
+}
+
+async function readFileOrNull(filePath) {
+  try {
+    return await readFile(filePath, "utf8");
+  } catch {
+    return null;
+  }
+}
+
+export async function saveGalleryCategory(input = {}) {
+  const name = normalizeGalleryCategoryName(input.name);
+  const originalName = String(input.originalName ?? "").trim();
+  const config = await loadGalleryConfig();
+  const categories = [...config.categories];
+  const photos = config.photos.map((photo) => ({ ...photo }));
+
+  let editingIndex = -1;
+  if (originalName) {
+    editingIndex = categories.indexOf(originalName);
+    if (editingIndex === -1) {
+      throw new AppError("找不到要重命名的分类，它可能已经被删除", { status: 404 });
+    }
+  }
+
+  const duplicate = categories.findIndex(
+    (category, index) => index !== editingIndex && category.toLowerCase() === name.toLowerCase()
+  );
+  if (duplicate !== -1) throw new AppError("已经存在同名分类，请换一个名称", { status: 409 });
+
+  if (editingIndex !== -1 && categories[editingIndex] === name) {
+    return {
+      ok: true,
+      gallery: { categories, photos },
+      committed: false,
+      pushed: false,
+      commit: "",
+      message: "内容没有变化，未产生新的提交。",
+      detail: "",
+      warnings: []
+    };
+  }
+
+  if (editingIndex === -1) {
+    categories.push(name);
+  } else {
+    const previousName = categories[editingIndex];
+    categories[editingIndex] = name;
+    for (const photo of photos) {
+      if (photo.category === previousName) photo.category = name;
+    }
+  }
+
+  const previousRaw = await readFileOrNull(GALLERY_FILE);
+  const nextGallery = { categories, photos };
+  let build;
+  try {
+    await writeGalleryConfig(nextGallery);
+    build = await buildSite();
+  } catch (error) {
+    await rollbackFile(GALLERY_FILE, previousRaw);
+    throw await wrapBuildError(error);
+  }
+
+  const editing = editingIndex !== -1;
+  const git = await stageCommitAndPush({
+    paths: ["content/gallery.json", "docs"],
+    forcePaths: referencedUploadPaths(build),
+    message: editing ? `更新图库分类：${name}` : `添加图库分类：${name}`
+  });
+
+  return {
+    ok: true,
+    gallery: nextGallery,
+    committed: git.committed,
+    pushed: git.pushed,
+    commit: git.commit,
+    message: git.committed
+      ? editing
+        ? `图库分类“${name}”已重命名并更新全部关联图片。`
+        : `图库分类“${name}”已添加并推送。`
+      : "内容没有变化，未产生新的提交。",
+    detail: git.output,
+    warnings: build.warnings
+  };
+}
+
+export async function deleteGalleryCategory(input = {}) {
+  const name = normalizeGalleryCategoryName(input.name);
+  const config = await loadGalleryConfig();
+  const index = config.categories.indexOf(name);
+  if (index === -1) {
+    throw new AppError("找不到要删除的分类，它可能已经被删除", { status: 404 });
+  }
+  const photoCount = config.photos.filter((photo) => photo.category === name).length;
+  if (photoCount > 0) {
+    throw new AppError(`分类“${name}”下还有 ${photoCount} 张图片，请先移动或删除这些图片`, { status: 409 });
+  }
+
+  const categories = config.categories.filter((_, categoryIndex) => categoryIndex !== index);
+  const photos = config.photos.map((photo) => ({ ...photo }));
+  const previousRaw = await readFileOrNull(GALLERY_FILE);
+  const nextGallery = { categories, photos };
+  let build;
+  try {
+    await writeGalleryConfig(nextGallery);
+    build = await buildSite();
+  } catch (error) {
+    await rollbackFile(GALLERY_FILE, previousRaw);
+    throw await wrapBuildError(error);
+  }
+
+  const git = await stageCommitAndPush({
+    paths: ["content/gallery.json", "docs"],
+    forcePaths: referencedUploadPaths(build),
+    message: `删除图库分类：${name}`
+  });
+
+  return {
+    ok: true,
+    gallery: nextGallery,
+    removed: name,
+    committed: git.committed,
+    pushed: git.pushed,
+    commit: git.commit,
+    message: git.committed ? `图库分类“${name}”已删除并推送。` : "内容没有变化，未产生新的提交。",
+    detail: git.output
+  };
+}
+
+export async function saveGalleryPhoto(input = {}) {
+  const fields = normalizeGalleryPhotoInput(input);
+  const config = await loadGalleryConfig();
+  if (!config.categories.includes(fields.category)) {
+    throw new AppError("所选分类已不存在，请刷新后重新选择分类", { status: 409 });
+  }
+  const photos = config.photos.map((photo) => ({ ...photo }));
+
+  const rawIndex = input.originalIndex ?? input.index;
+  let editingIndex = null;
+  if (rawIndex !== undefined && rawIndex !== null && rawIndex !== "") {
+    editingIndex = Number(rawIndex);
+    if (!Number.isInteger(editingIndex) || editingIndex < 0 || editingIndex >= photos.length) {
+      throw new AppError("找不到要编辑的图库图片", { status: 404 });
+    }
+  }
+
+  const nextPhotos = [...photos];
+  if (editingIndex === null) nextPhotos.push(fields);
+  else nextPhotos[editingIndex] = fields;
+  const previousRaw = await readFileOrNull(GALLERY_FILE);
+  const nextGallery = { categories: [...config.categories], photos: nextPhotos };
+
+  let build;
+  try {
+    await writeGalleryConfig(nextGallery);
+    build = await buildSite();
+  } catch (error) {
+    await rollbackFile(GALLERY_FILE, previousRaw);
+    throw await wrapBuildError(error);
+  }
+
+  const editing = editingIndex !== null;
+  const displayName = fields.title || "未命名图片";
+  const git = await stageCommitAndPush({
+    paths: ["content/gallery.json", "docs"],
+    forcePaths: referencedUploadPaths(build),
+    message: editing ? `更新图库图片：${displayName}` : `添加图库图片：${displayName}`
+  });
+
+  return {
+    ok: true,
+    gallery: nextGallery,
+    photo: fields,
+    index: editing ? editingIndex : nextPhotos.length - 1,
+    committed: git.committed,
+    pushed: git.pushed,
+    commit: git.commit,
+    message: git.committed
+      ? editing
+        ? `图库图片“${displayName}”已更新并推送。`
+        : `图库图片“${displayName}”已添加并推送。`
+      : "内容没有变化，未产生新的提交。",
+    detail: git.output,
+    warnings: build.warnings
+  };
+}
+
+export async function deleteGalleryPhoto(input = {}) {
+  const index = Number(input.index);
+  const config = await loadGalleryConfig();
+  const photos = config.photos.map((photo) => ({ ...photo }));
+  if (!Number.isInteger(index) || index < 0 || index >= photos.length) {
+    throw new AppError("找不到要删除的图库图片", { status: 404 });
+  }
+  const [removed] = photos.splice(index, 1);
+
+  const previousRaw = await readFileOrNull(GALLERY_FILE);
+  const nextGallery = { categories: [...config.categories], photos };
+  let build;
+  try {
+    await writeGalleryConfig(nextGallery);
+    build = await buildSite();
+  } catch (error) {
+    await rollbackFile(GALLERY_FILE, previousRaw);
+    throw await wrapBuildError(error);
+  }
+
+  const displayName = removed.title || "未命名图片";
+  const git = await stageCommitAndPush({
+    paths: ["content/gallery.json", "docs"],
+    forcePaths: referencedUploadPaths(build),
+    message: `删除图库图片：${displayName}`
+  });
+
+  return {
+    ok: true,
+    gallery: nextGallery,
+    removed,
+    committed: git.committed,
+    pushed: git.pushed,
+    commit: git.commit,
+    message: git.committed
+      ? `图库图片“${displayName}”已从图库删除并推送。本机原图仍保留在 uploads 目录。`
+      : "内容没有变化，未产生新的提交。",
     detail: git.output
   };
 }

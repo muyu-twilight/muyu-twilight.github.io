@@ -636,22 +636,271 @@ img {
   margin-top: 1.5rem;
 }
 
-.archive-year {
-  margin: 2rem 0 2.5rem;
+.archive-container {
+  max-width: 980px;
 }
 
-.archive-year h2 {
-  margin: 0 0 0.55rem;
+.archive-layout {
+  display: flex;
+  align-items: flex-start;
+  gap: 1.6rem;
+  padding-bottom: 1rem;
+}
+
+.archive-jump {
+  position: sticky;
+  top: 1rem;
+  flex: 0 0 176px;
+  min-width: 0;
+  padding: 0.3rem 0.35rem 0.5rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.archive-jump:not([open]) {
+  flex-basis: auto;
+  padding: 0.25rem;
+}
+
+.archive-jump-summary {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.5rem 0.45rem;
+  color: var(--text);
+  border-radius: 8px;
+  font-size: 0.86rem;
+  font-weight: 600;
+  line-height: 1.45;
+  list-style: none;
+  cursor: pointer;
+}
+
+.archive-jump-summary:hover {
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.archive-jump:not([open]) > .archive-jump-summary {
+  justify-content: flex-start;
+  padding: 0.65rem 0.35rem;
+  letter-spacing: 0.15em;
+  writing-mode: vertical-rl;
+  text-orientation: upright;
+}
+
+.archive-jump:not([open]) > .archive-jump-summary .archive-caret {
+  display: none;
+}
+
+.archive-jump-summary .archive-caret {
+  margin-left: auto;
+}
+
+.archive-jump-body {
+  padding: 0.15rem 0 0.1rem;
+}
+
+.archive-jump-year + .archive-jump-year {
+  margin-top: 0.2rem;
+  padding-top: 0.2rem;
+  border-top: 1px solid var(--border);
+}
+
+.archive-jump-year-btn {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  width: 100%;
+  padding: 0.38rem 0.45rem;
+  color: var(--text);
+  background: transparent;
+  border: 0;
+  border-radius: 7px;
+  font: inherit;
+  font-size: 0.84rem;
+  font-weight: 600;
+  line-height: 1.4;
+  text-align: left;
+  cursor: pointer;
+}
+
+.archive-jump-year-btn:hover {
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.archive-jump-year-label {
+  flex: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.archive-jump-year-count,
+.archive-jump-month-count {
+  color: var(--muted);
+  font-size: 0.72rem;
+  font-weight: 400;
+}
+
+.archive-jump-months {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  margin: 0.1rem 0 0.2rem 0.6rem;
+  padding-left: 0.5rem;
+  border-left: 1px solid var(--border);
+}
+
+.archive-jump-month {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+  width: 100%;
+  padding: 0.28rem 0.5rem;
+  color: var(--muted);
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  font: inherit;
+  font-size: 0.79rem;
+  line-height: 1.5;
+  text-align: left;
+  cursor: pointer;
+}
+
+.archive-jump-month:hover {
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.archive-jump-month.is-active {
+  color: var(--accent);
+  background: var(--accent-soft);
+  font-weight: 600;
+}
+
+.archive-jump-month.is-active .archive-jump-month-count {
+  color: var(--accent);
+}
+
+.archive-jump-empty {
+  margin: 0.35rem 0.45rem 0.5rem;
+  color: var(--muted);
+  font-size: 0.78rem;
+  line-height: 1.6;
+}
+
+.archive-content {
+  flex: 1;
+  min-width: 0;
+}
+
+.archive-year {
+  margin: 1.6rem 0 2.2rem;
+}
+
+.archive-year-summary,
+.archive-month-summary {
+  list-style: none;
+  cursor: pointer;
+}
+
+.archive-year-summary::-webkit-details-marker,
+.archive-month-summary::-webkit-details-marker,
+.archive-jump-summary::-webkit-details-marker {
+  display: none;
+}
+
+.archive-year-summary {
+  display: flex;
+  align-items: baseline;
+  gap: 0.55rem;
   padding-bottom: 0.5rem;
+  color: var(--text);
   border-bottom: 1px solid var(--border);
   font-size: 1.2rem;
+  font-weight: 700;
+  line-height: 1.45;
 }
 
-.archive-year h2 span {
-  margin-left: 0.4rem;
+.archive-year-summary:hover .archive-year-label {
+  color: var(--accent);
+}
+
+.archive-year-label {
+  letter-spacing: -0.01em;
+}
+
+.archive-year-count {
   color: var(--muted);
   font-size: 0.8rem;
   font-weight: 400;
+}
+
+.archive-year-summary .archive-caret {
+  align-self: center;
+  margin-left: auto;
+}
+
+.archive-year-body {
+  padding-top: 0.35rem;
+}
+
+.archive-month {
+  margin: 0.65rem 0 1rem;
+  scroll-margin-top: 1rem;
+}
+
+.archive-month-summary {
+  display: flex;
+  align-items: baseline;
+  gap: 0.45rem;
+  padding: 0.34rem 0;
+  color: var(--text);
+  font-size: 0.95rem;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.archive-month-summary:hover .archive-month-label {
+  color: var(--accent);
+}
+
+.archive-month-count {
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 400;
+}
+
+.archive-month-summary .archive-caret {
+  align-self: center;
+  margin-left: auto;
+  opacity: 0.5;
+}
+
+.archive-month .archive-list {
+  margin-top: 0.15rem;
+}
+
+.archive-caret {
+  display: inline-block;
+  flex: none;
+  width: 0.42rem;
+  height: 0.42rem;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  opacity: 0.65;
+  transform: rotate(-45deg);
+  transition: transform 0.15s ease;
+}
+
+.archive-year[open] > .archive-year-summary .archive-caret,
+.archive-month[open] > .archive-month-summary .archive-caret,
+.archive-jump[open] > .archive-jump-summary .archive-caret,
+.archive-jump-year-btn[aria-expanded="true"] .archive-caret {
+  transform: rotate(45deg);
 }
 
 .archive-list {
@@ -848,6 +1097,122 @@ mark {
 
 .text-link {
   font-weight: 600;
+}
+
+/* 图库 */
+.gallery-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 1.25rem 0 1.8rem;
+}
+
+.gallery-filter {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.4rem 0.85rem;
+  color: var(--muted);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  font: inherit;
+  font-size: 0.84rem;
+  line-height: 1.5;
+  cursor: pointer;
+}
+
+.gallery-filter:hover {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+
+.gallery-filter.is-active {
+  color: var(--surface);
+  background: var(--accent);
+  border-color: var(--accent);
+  font-weight: 600;
+}
+
+.gallery-filter span {
+  font-size: 0.75rem;
+  opacity: 0.78;
+}
+
+.gallery-sections {
+  display: flex;
+  flex-direction: column;
+  gap: 1.8rem;
+  margin-bottom: 3rem;
+}
+
+.gallery-section .section-heading {
+  margin-bottom: 0.85rem;
+}
+
+.gallery-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr));
+  gap: 1rem;
+}
+
+.gallery-card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.gallery-card-image {
+  display: block;
+  aspect-ratio: 4 / 3;
+  overflow: hidden;
+  background: var(--code-bg);
+}
+
+.gallery-card-image img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition: transform 0.25s ease;
+}
+
+.gallery-card-image:hover img {
+  transform: scale(1.025);
+}
+
+.gallery-caption {
+  display: flex;
+  flex-direction: column;
+  gap: 0.28rem;
+  padding: 0.85rem 0.95rem 1rem;
+}
+
+.gallery-card-title {
+  color: var(--text);
+  font-size: 0.94rem;
+  font-weight: 600;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.gallery-card-desc {
+  color: var(--muted);
+  font-size: 0.83rem;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+
+.gallery-card-date {
+  color: var(--muted);
+  font-size: 0.74rem;
+  font-variant-numeric: tabular-nums;
 }
 
 /* 友链 */
@@ -1281,6 +1646,48 @@ a.friend-card:hover {
 
   .post {
     padding: 1.25rem 1.15rem;
+  }
+
+  .archive-layout {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 1rem;
+  }
+
+  .archive-jump {
+    position: static;
+    flex: none;
+    width: 100%;
+  }
+
+  .archive-jump:not([open]) {
+    width: auto;
+    align-self: flex-start;
+    padding: 0.2rem 0.35rem;
+  }
+
+  .archive-jump:not([open]) > .archive-jump-summary {
+    padding: 0.45rem 0.55rem;
+    letter-spacing: 0;
+    writing-mode: horizontal-tb;
+    text-orientation: mixed;
+  }
+
+  .archive-jump:not([open]) > .archive-jump-summary .archive-caret {
+    display: inline-block;
+  }
+
+  .gallery-grid {
+    grid-template-columns: repeat(auto-fill, minmax(min(145px, 100%), 1fr));
+    gap: 0.75rem;
+  }
+
+  .gallery-caption {
+    padding: 0.65rem 0.7rem 0.8rem;
+  }
+
+  .gallery-card-title {
+    font-size: 0.86rem;
   }
 
   .archive-list li {

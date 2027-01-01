@@ -49,6 +49,7 @@ body.modal-open {
 
 button,
 input,
+select,
 textarea {
   font: inherit;
 }
@@ -276,6 +277,7 @@ a:focus-visible {
 input[type="text"],
 input[type="date"],
 input[type="search"],
+select,
 textarea {
   width: 100%;
   padding: 0.62rem 0.75rem;
@@ -290,6 +292,7 @@ textarea {
 
 input[type="text"]:focus,
 input[type="date"]:focus,
+select:focus,
 textarea:focus {
   background: var(--surface);
   border-color: var(--accent);
@@ -297,7 +300,8 @@ textarea:focus {
   box-shadow: 0 0 0 3px var(--accent-soft);
 }
 
-input:disabled {
+input:disabled,
+select:disabled {
   color: var(--muted);
   background: #efede8;
   cursor: not-allowed;
@@ -614,6 +618,170 @@ textarea {
   overflow-wrap: anywhere;
 }
 
+/* 图库管理 */
+.gallery-category-card {
+  margin-bottom: 1rem;
+}
+
+.gallery-category-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.65rem;
+  margin-bottom: 0.9rem;
+}
+
+.gallery-category-field {
+  flex: 1 1 260px;
+  margin-bottom: 0;
+}
+
+.gallery-category-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.gallery-category-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.gallery-category-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+  padding: 0.55rem 0.75rem;
+  background: var(--surface-soft);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+}
+
+.gallery-category-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.gallery-category-name {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.gallery-category-count {
+  color: var(--muted);
+  font-size: 0.78rem;
+}
+
+.gallery-photo-card {
+  margin-bottom: 1.35rem;
+}
+
+.gallery-upload-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.gallery-upload-row input {
+  flex: 1;
+  min-width: 0;
+}
+
+.gallery-upload-row .btn {
+  flex: none;
+}
+
+.gallery-preview-wrap {
+  display: flex;
+  align-items: center;
+  gap: 0.85rem;
+  margin: 0.1rem 0 1rem;
+  padding: 0.65rem;
+  background: var(--surface-soft);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+}
+
+.gallery-preview-wrap img {
+  display: block;
+  width: 112px;
+  height: 84px;
+  object-fit: cover;
+  background: #e8e5df;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+}
+
+.gallery-preview-note {
+  color: var(--muted);
+  font-size: 0.78rem;
+}
+
+.gallery-admin-list-head {
+  margin: 1.35rem 0 0.45rem;
+}
+
+.gallery-admin-list-head .section-note {
+  margin-bottom: 0;
+}
+
+.gallery-admin-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem 1rem;
+  padding: 0.7rem 0.85rem;
+  background: var(--surface-soft);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+}
+
+.gallery-admin-thumb-link {
+  display: block;
+  flex: none;
+  line-height: 0;
+}
+
+.gallery-admin-thumb {
+  flex: none;
+  width: 72px;
+  height: 54px;
+  object-fit: cover;
+  background: #e8e5df;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.gallery-admin-thumb-empty {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted);
+  background: var(--surface);
+  font-size: 0.78rem;
+}
+
+.gallery-admin-badge {
+  display: inline-block;
+  margin-left: 0.25rem;
+  padding: 0.05rem 0.45rem;
+  color: var(--accent);
+  background: var(--accent-soft);
+  border-radius: 999px;
+  font-size: 0.68rem;
+  font-weight: 600;
+  vertical-align: 0.08em;
+  white-space: nowrap;
+}
+
 /* 预览弹层 */
 .modal {
   position: fixed;
@@ -819,6 +987,14 @@ textarea {
     padding: 0 1rem 0.4rem;
   }
 
+  .gallery-category-form {
+    align-items: stretch;
+  }
+
+  .gallery-category-field {
+    flex-basis: 100%;
+  }
+
   .topbar-inner {
     padding: 0.65rem 0;
   }
@@ -839,6 +1015,14 @@ textarea {
 
   .form-hint {
     flex-basis: 100%;
+  }
+
+  .gallery-upload-row {
+    flex-wrap: wrap;
+  }
+
+  .gallery-upload-row .btn {
+    flex: 1 1 100%;
   }
 }
 
