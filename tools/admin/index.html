@@ -74,9 +74,12 @@
         <div class="form-row cover-row">
           <label class="field grow">
             <span class="field-label">封面图地址</span>
-            <input id="post-cover" type="text" placeholder="https://... 或点击右侧上传本地图片" autocomplete="off" spellcheck="false">
+            <input id="post-cover" type="text" placeholder="https://... 或点击右侧上传本地图片 / 从图库选择" autocomplete="off" spellcheck="false">
           </label>
-          <button type="button" id="cover-upload-btn" class="btn ghost cover-button">上传封面</button>
+          <div class="cover-actions">
+            <button type="button" id="cover-upload-btn" class="btn ghost cover-button">上传封面</button>
+            <button type="button" id="cover-pick-gallery-btn" class="btn ghost cover-button">从图库选择</button>
+          </div>
           <input type="file" id="cover-file" accept="image/png,image/jpeg,image/gif,image/webp" hidden>
         </div>
 
@@ -321,6 +324,26 @@
         <button type="button" id="preview-close-btn" class="btn ghost small">关闭预览</button>
       </header>
       <iframe id="preview-frame" title="本地预览"></iframe>
+    </section>
+  </div>
+
+  <div id="cover-gallery-modal" class="modal" hidden>
+    <div class="modal-backdrop" data-close-cover-gallery></div>
+    <section class="modal-card gallery-picker-card" role="dialog" aria-modal="true" aria-labelledby="cover-gallery-title">
+      <header class="modal-head gallery-picker-head">
+        <div class="gallery-picker-title">
+          <strong id="cover-gallery-title">从图库选择封面</strong>
+          <span id="cover-gallery-count" class="gallery-picker-count"></span>
+        </div>
+        <div class="gallery-picker-tools">
+          <input id="cover-gallery-filter" type="search" placeholder="按标签、分类、描述筛选…" aria-label="筛选图库图片" autocomplete="off">
+          <button type="button" id="cover-gallery-close-btn" class="btn ghost small">关闭</button>
+        </div>
+      </header>
+      <div id="cover-gallery-list" class="gallery-picker-list"></div>
+      <footer class="gallery-picker-foot">
+        <span class="form-hint">点击图片即可设为文章封面；已发布图库图片直接显示，暂存图片发布后才会出现在图库中。</span>
+      </footer>
     </section>
   </div>
 

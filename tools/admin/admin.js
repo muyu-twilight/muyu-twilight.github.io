@@ -23,7 +23,13 @@ const els = {
   postPinned: $("post-pinned"),
   postContent: $("post-content"),
   coverUploadBtn: $("cover-upload-btn"),
+  coverPickGalleryBtn: $("cover-pick-gallery-btn"),
   coverFile: $("cover-file"),
+  coverGalleryModal: $("cover-gallery-modal"),
+  coverGalleryCloseBtn: $("cover-gallery-close-btn"),
+  coverGalleryFilter: $("cover-gallery-filter"),
+  coverGalleryCount: $("cover-gallery-count"),
+  coverGalleryList: $("cover-gallery-list"),
   insertImageBtn: $("insert-image-btn"),
   contentImageFile: $("content-image-file"),
   previewPostBtn: $("preview-post-btn"),
@@ -809,17 +815,91 @@ function collectPostPayload() {
   };
 }
 
+function syncModalOpenState() {
+  const anyOpen = !els.previewModal.hidden || !els.coverGalleryModal.hidden;
+  document.body.classList.toggle("modal-open", anyOpen);
+}
+
 function openPreview(html) {
   els.previewFrame.srcdoc = html;
   els.previewModal.hidden = false;
-  document.body.classList.add("modal-open");
+  syncModalOpenState();
   els.previewCloseBtn.focus();
 }
 
 function closePreview() {
   els.previewModal.hidden = true;
   els.previewFrame.srcdoc = "";
-  document.body.classList.remove("modal-open");
+  syncModalOpenState();
+}
+
+function renderCoverGalleryPicker() {
+  const gallery = (state.data && state.data.gallery) || { categories: [], photos: [] };
+  const photos = Array.isArray(gallery.photos) ? gallery.photos : [];
+  const filter = els.coverGalleryFilter.value.trim().toLowerCase();
+  const terms = filter ? filter.split(/\s+/).filter(Boolean) : [];
+  const currentCover = els.postCover.value.trim();
+  const items = [];
+
+  for (const photo of photos) {
+    const url = safeGalleryImageUrl(photo.url);
+    if (!url) continue;
+    const tags = Array.isArray(photo.tags) ? photo.tags.map((tag) => String(tag)).filter(Boolean) : [];
+    const haystack = [photo.category || "", photo.date || "", photo.description || "", ...tags].join(" ").toLowerCase();
+    if (terms.length && !terms.every((term) => haystack.includes(term))) continue;
+    const thumb = safeGalleryImageUrl(photo.thumb) || url;
+    const selected = url === currentCover;
+    const tagsHtml = tags.length
+      ? tags.map((tag) => `<span class="gallery-admin-tag">${escapeHtml(tag)}</span>`).join("")
+      : '<span class="gallery-admin-untagged">未加标签</span>';
+    const meta = [photo.category || "未分类", photo.date || ""].filter(Boolean).map(escapeHtml).join(" · ");
+    items.push(`<button type="button" class="cover-picker-item${selected ? " is-selected" : ""}" data-cover-url="${escapeHtml(url)}" aria-pressed="${selected ? "true" : "false"}" title="设为文章封面">
+  <span class="cover-picker-thumb"><img src="${escapeHtml(thumb)}" alt="" loading="lazy"></span>
+  <span class="cover-picker-info">
+    <span class="gallery-admin-tags">${tagsHtml}</span>
+    <span class="cover-picker-sub">${meta}</span>
+  </span>
+  ${selected ? '<span class="cover-picker-selected">当前封面</span>' : ""}
+</button>`);
+  }
+
+  els.coverGalleryCount.textContent = terms.length ? `${items.length} / ${photos.length} 张` : `${photos.length} 张`;
+  if (!photos.length) {
+    els.coverGalleryList.innerHTML = '<p class="manage-empty gallery-picker-empty">图库还没有图片。请先到“图库管理”添加并发布图片，再回来选择封面。</p>';
+    return;
+  }
+  if (!items.length) {
+    els.coverGalleryList.innerHTML = '<p class="manage-empty gallery-picker-empty">没有找到匹配的图库图片，换个标签或分类试试。</p>';
+    return;
+  }
+  els.coverGalleryList.innerHTML = `<div class="gallery-picker-grid">${items.join("\n")}</div>`;
+}
+
+async function openCoverGalleryPicker() {
+  if (state.busy) return;
+  await quietRefresh();
+  els.coverGalleryFilter.value = "";
+  renderCoverGalleryPicker();
+  els.coverGalleryModal.hidden = false;
+  syncModalOpenState();
+  els.coverGalleryFilter.focus();
+}
+
+function closeCoverGalleryPicker() {
+  if (els.coverGalleryModal.hidden) return;
+  els.coverGalleryModal.hidden = true;
+  syncModalOpenState();
+  els.coverPickGalleryBtn.focus();
+}
+
+function handleCoverGalleryPick(event) {
+  const button = event.target.closest("[data-cover-url]");
+  if (!button || state.busy) return;
+  const url = button.dataset.coverUrl || "";
+  if (!url) return;
+  els.postCover.value = url;
+  closeCoverGalleryPicker();
+  showNotice({ title: "已选择封面", message: "已从图库选择图片作为文章封面。", type: "success" });
 }
 
 function switchTab(name) {
@@ -1687,6 +1767,7 @@ function bindEvents() {
   els.saveDraftBtn.addEventListener("click", handleSaveDraft);
 
   els.coverUploadBtn.addEventListener("click", () => els.coverFile.click());
+  els.coverPickGalleryBtn.addEventListener("click", openCoverGalleryPicker);
   els.coverFile.addEventListener("change", () => handleFilePicked(els.coverFile.files && els.coverFile.files[0], "cover"));
   els.insertImageBtn.addEventListener("click", () => els.contentImageFile.click());
   els.contentImageFile.addEventListener("change", () =>
@@ -1697,8 +1778,16 @@ function bindEvents() {
   els.previewModal.addEventListener("click", (event) => {
     if (event.target.closest("[data-close-preview]")) closePreview();
   });
+  els.coverGalleryModal.addEventListener("click", (event) => {
+    if (event.target.closest("[data-close-cover-gallery]")) closeCoverGalleryPicker();
+  });
+  els.coverGalleryCloseBtn.addEventListener("click", closeCoverGalleryPicker);
+  els.coverGalleryList.addEventListener("click", handleCoverGalleryPick);
+  els.coverGalleryFilter.addEventListener("input", renderCoverGalleryPicker);
   document.addEventListener("keydown", (event) => {
-    if (event.key === "Escape" && !els.previewModal.hidden) closePreview();
+    if (event.key !== "Escape") return;
+    if (!els.coverGalleryModal.hidden) closeCoverGalleryPicker();
+    else if (!els.previewModal.hidden) closePreview();
   });
 
   els.noticeClose.addEventListener("click", hideNotice);
