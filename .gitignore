@@ -6,7 +6,7 @@ content/drafts/
 # 图库暂存区只保存在本机，不进入 Git
 content/gallery-staging.json
 
-# 上传的图片默认不跟踪，只有被已发布文章引用时，发布工具才会强制加入本次提交
+# content/uploads/ 只保存写作台尚未发布的暂存/草稿图片；发布后会移到 docs/uploads/ 并随站点提交
 content/uploads/
 
 # 本地交接文档只留在当前机器，不进入 Git

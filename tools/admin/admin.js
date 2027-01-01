@@ -1510,7 +1510,7 @@ async function handleDeleteGalleryStagedPhoto(index) {
     else if (Number.isInteger(state.galleryStagedEditingIndex) && state.galleryStagedEditingIndex > index) {
       state.galleryStagedEditingIndex -= 1;
     }
-    showNotice({ title: "已从暂存区移除", message: "图片文件仍保留在本机 uploads 目录中。", type: "success" });
+    showNotice({ title: "已从暂存区移除", message: "暂存图片及其未被引用的临时文件已清理。", type: "success" });
     await safeRefresh();
   } catch (error) {
     showError(error);
@@ -1557,7 +1557,7 @@ async function handleDeleteGalleryPhoto(index) {
     return;
   }
   const label = galleryPhotoLabel(photo);
-  const message = `确定删除图库图片「${label}」吗？\n\n这会重新生成图库页并自动 commit + push，操作不可撤销。本机 uploads 中的原图会保留。`;
+  const message = `确定删除图库图片「${label}」吗？\n\n这会重新生成图库页并自动 commit + push，操作不可撤销。`;
   if (!window.confirm(message)) return;
 
   setBusy(true, "正在删除图库图片并推送到 GitHub…");

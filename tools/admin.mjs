@@ -25,7 +25,7 @@ import {
 import { loadSiteConfig } from "./lib/config.mjs";
 import { AppError } from "./lib/errors.mjs";
 import { normalizePostInput } from "./lib/post.mjs";
-import { ADMIN_DIR, ASSETS_DIR, UPLOADS_DIR } from "./lib/paths.mjs";
+import { ADMIN_DIR, ASSETS_DIR, DOCS_DIR, UPLOADS_DIR } from "./lib/paths.mjs";
 import { renderAboutPreview, renderPostPreview } from "./lib/site.mjs";
 
 const DEFAULT_PORT = 4400;
@@ -269,13 +269,28 @@ async function handleStatic(req, res, pathname) {
 
   if (pathname.startsWith("/uploads/")) {
     const relative = pathname.slice("/uploads/".length);
-    const resolved = path.resolve(UPLOADS_DIR, relative);
-    const uploadsRoot = path.resolve(UPLOADS_DIR);
-    if (resolved !== uploadsRoot && !resolved.startsWith(`${uploadsRoot}${path.sep}`)) {
-      sendText(res, 403, "Forbidden");
+    const roots = [path.resolve(DOCS_DIR, "uploads"), path.resolve(UPLOADS_DIR)];
+    const candidates = [];
+    for (const root of roots) {
+      const resolved = path.resolve(root, relative);
+      if (resolved === root || !resolved.startsWith(`${root}${path.sep}`)) {
+        sendText(res, 403, "Forbidden");
+        return;
+      }
+      candidates.push(resolved);
+    }
+    for (const candidate of candidates) {
+      let info;
+      try {
+        info = await stat(candidate);
+      } catch {
+        continue;
+      }
+      if (!info.isFile()) continue;
+      await sendFile(req, res, candidate);
       return;
     }
-    await sendFile(req, res, resolved);
+    sendText(res, 404, "Not Found");
     return;
   }
 

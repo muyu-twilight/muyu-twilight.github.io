@@ -12,7 +12,7 @@ import {
 } from "./config.mjs";
 import { AppError } from "./errors.mjs";
 import { getRepoInfo, pushCurrentHead, stageCommitAndPush } from "./git.mjs";
-import { FRIENDS_FILE, GALLERY_FILE, GALLERY_STAGING_FILE, ROOT, UPLOADS_DIR } from "./paths.mjs";
+import { DOCS_DIR, FRIENDS_FILE, GALLERY_FILE, GALLERY_STAGING_FILE, UPLOADS_DIR } from "./paths.mjs";
 import {
   assertValidSlug,
   draftExists,
@@ -27,7 +27,7 @@ import {
   readPostFile,
   writePostFile
 } from "./post.mjs";
-import { buildSite } from "./site.mjs";
+import { buildSite, extractUploadRefs } from "./site.mjs";
 
 async function resolveNewSlug(rawSlug, date) {
   const raw = String(rawSlug ?? "").trim();
@@ -44,10 +44,15 @@ async function resolveNewSlug(rawSlug, date) {
   return slug;
 }
 
-function referencedUploadPaths(build) {
-  return build.uploadRefs
-    .map((ref) => `content${ref}`)
-    .filter((relativePath) => existsSync(path.join(ROOT, relativePath)));
+function localUploadExists(url) {
+  const relative = String(url).slice("/uploads/".length);
+  for (const root of [UPLOADS_DIR, path.join(DOCS_DIR, "uploads")]) {
+    const rootPath = path.resolve(root);
+    const candidate = path.resolve(rootPath, relative);
+    if (candidate !== rootPath && !candidate.startsWith(`${rootPath}${path.sep}`)) continue;
+    if (existsSync(candidate)) return true;
+  }
+  return false;
 }
 
 async function rollbackFile(filePath, previousContent) {
@@ -182,7 +187,6 @@ export async function publishPost(input = {}) {
   try {
     git = await stageCommitAndPush({
       paths: [`content/posts/${slug}.md`, "docs"],
-      forcePaths: referencedUploadPaths(build),
       message
     });
   } catch (error) {
@@ -244,7 +248,6 @@ export async function deleteEntry(input = {}) {
   try {
     git = await stageCommitAndPush({
       paths: [`content/posts/${slug}.md`, "docs"],
-      forcePaths: referencedUploadPaths(build),
       message: `post: 删除 ${title}`
     });
   } catch (error) {
@@ -279,7 +282,6 @@ export async function publishAbout(input = {}) {
   try {
     const git = await stageCommitAndPush({
       paths: ["content/about.md", "docs"],
-      forcePaths: referencedUploadPaths(build),
       message: "about: 更新关于页"
     });
     return {
@@ -383,7 +385,6 @@ export async function saveFriend(input = {}) {
   try {
     git = await stageCommitAndPush({
       paths: ["content/friends.json", "docs"],
-      forcePaths: referencedUploadPaths(build),
       message: gitMessage
     });
   } catch (error) {
@@ -434,7 +435,6 @@ export async function deleteFriend(input = {}) {
   try {
     git = await stageCommitAndPush({
       paths: ["content/friends.json", "docs"],
-      forcePaths: referencedUploadPaths(build),
       message: `删除友链：${removed.name}`
     });
   } catch (error) {
@@ -473,9 +473,7 @@ function normalizeGalleryImageUrl(value) {
     return url;
   }
   if (url.startsWith("/uploads/") && !url.includes("..")) {
-    const uploadsRoot = path.resolve(UPLOADS_DIR);
-    const source = path.resolve(uploadsRoot, url.slice("/uploads/".length));
-    if (!source.startsWith(`${uploadsRoot}${path.sep}`) || !existsSync(source)) {
+    if (!localUploadExists(url)) {
       throw new AppError("找不到这张本地图片，请重新上传或检查图片地址");
     }
     return url;
@@ -489,9 +487,7 @@ function normalizeGalleryThumbUrl(value, originalUrl) {
   if (url.length > 500) throw new AppError("缩略图地址最多 500 个字符");
   if (/[\u0000-\u001f\u007f\s]/.test(url)) throw new AppError("缩略图地址不能包含空白或控制字符");
   if (url.startsWith("/uploads/") && !url.includes("..")) {
-    const uploadsRoot = path.resolve(UPLOADS_DIR);
-    const source = path.resolve(uploadsRoot, url.slice("/uploads/".length));
-    if (!source.startsWith(`${uploadsRoot}${path.sep}`) || !existsSync(source)) {
+    if (!localUploadExists(url)) {
       throw new AppError("找不到这张缩略图，请重新上传图片");
     }
     return url;
@@ -567,6 +563,54 @@ async function writeGalleryStaging(photos) {
   await writeFile(GALLERY_STAGING_FILE, content, "utf8");
 }
 
+async function collectReferencedUploadUrls() {
+  const refs = new Set();
+  const add = (value) => {
+    const url = String(value ?? "").trim();
+    if (url.startsWith("/uploads/") && !url.includes("..")) refs.add(url);
+  };
+  const [gallery, staging, entries, about, site, friends] = await Promise.all([
+    loadGalleryConfig(),
+    readGalleryStaging(),
+    listEntries(),
+    readAbout(),
+    loadSiteConfig(),
+    loadFriendsConfig()
+  ]);
+  for (const photo of [...gallery.photos, ...staging]) {
+    add(photo.url);
+    add(photo.thumb);
+  }
+  for (const entry of [...entries.posts, ...entries.drafts]) {
+    add(entry.cover);
+    for (const ref of extractUploadRefs(entry.content)) refs.add(ref);
+  }
+  for (const ref of extractUploadRefs(about)) refs.add(ref);
+  add(site.avatar);
+  for (const friend of friends.friends) add(friend.avatar);
+  return refs;
+}
+
+async function removeUnusedStagedUploads(photos) {
+  const candidates = new Set();
+  for (const photo of photos) {
+    for (const value of [photo && photo.url, photo && photo.thumb]) {
+      const url = String(value ?? "").trim();
+      if (url.startsWith("/uploads/") && !url.includes("..")) candidates.add(url);
+    }
+  }
+  if (!candidates.size) return;
+
+  const referenced = await collectReferencedUploadUrls();
+  const root = path.resolve(UPLOADS_DIR);
+  for (const url of candidates) {
+    if (referenced.has(url)) continue;
+    const target = path.resolve(root, url.slice("/uploads/".length));
+    if (!target.startsWith(`${root}${path.sep}`)) continue;
+    await rm(target, { force: true }).catch(() => {});
+  }
+}
+
 export async function saveGalleryCategory(input = {}) {
   const name = normalizeGalleryCategoryName(input.name);
   const originalName = String(input.originalName ?? "").trim();
@@ -631,7 +675,6 @@ export async function saveGalleryCategory(input = {}) {
 
   const git = await stageCommitAndPush({
     paths: ["content/gallery.json", "docs"],
-    forcePaths: referencedUploadPaths(build),
     message: editing ? `更新图库分类：${name}` : `添加图库分类：${name}`
   });
 
@@ -685,7 +728,6 @@ export async function deleteGalleryCategory(input = {}) {
 
   const git = await stageCommitAndPush({
     paths: ["content/gallery.json", "docs"],
-    forcePaths: referencedUploadPaths(build),
     message: `删除图库分类：${name}`
   });
 
@@ -738,7 +780,6 @@ export async function saveGalleryPhoto(input = {}) {
   const displayName = galleryPhotoLabel(fields);
   const git = await stageCommitAndPush({
     paths: ["content/gallery.json", "docs"],
-    forcePaths: referencedUploadPaths(build),
     message: editing ? `更新图库图片：${displayName}` : `添加图库图片：${displayName}`
   });
 
@@ -783,7 +824,6 @@ export async function deleteGalleryPhoto(input = {}) {
   const displayName = galleryPhotoLabel(removed);
   const git = await stageCommitAndPush({
     paths: ["content/gallery.json", "docs"],
-    forcePaths: referencedUploadPaths(build),
     message: `删除图库图片：${displayName}`
   });
 
@@ -795,7 +835,7 @@ export async function deleteGalleryPhoto(input = {}) {
     pushed: git.pushed,
     commit: git.commit,
     message: git.committed
-      ? `图库图片“${displayName}”已从图库删除并推送。本机原图仍保留在 uploads 目录。`
+      ? `图库图片“${displayName}”已从图库删除并推送。`
       : "内容没有变化，未产生新的提交。",
     detail: git.output
   };
@@ -811,11 +851,13 @@ export async function stageGalleryPhoto(input = {}) {
 
   const rawIndex = input.index ?? input.originalIndex;
   let index = null;
+  let previousStaged = null;
   if (rawIndex !== undefined && rawIndex !== null && rawIndex !== "") {
     index = Number(rawIndex);
     if (!Number.isInteger(index) || index < 0 || index >= staged.length) {
       throw new AppError("找不到要编辑的暂存图片，它可能已经被移除", { status: 404 });
     }
+    previousStaged = staged[index];
     staged[index] = fields;
   } else {
     staged.push(fields);
@@ -823,6 +865,7 @@ export async function stageGalleryPhoto(input = {}) {
   }
 
   await writeGalleryStaging(staged);
+  if (previousStaged) await removeUnusedStagedUploads([previousStaged]);
   return {
     ok: true,
     galleryStaging: staged,
@@ -840,6 +883,7 @@ export async function deleteGalleryStagedPhoto(input = {}) {
   }
   const [removed] = staged.splice(index, 1);
   await writeGalleryStaging(staged);
+  await removeUnusedStagedUploads([removed]);
   return {
     ok: true,
     galleryStaging: staged,
@@ -851,6 +895,7 @@ export async function deleteGalleryStagedPhoto(input = {}) {
 export async function clearGalleryStaging() {
   const staged = await readGalleryStaging();
   await writeGalleryStaging([]);
+  if (staged.length) await removeUnusedStagedUploads(staged);
   return {
     ok: true,
     galleryStaging: [],
@@ -902,7 +947,6 @@ export async function publishStagedGalleryPhotos() {
   const suffix = count > 3 ? " 等" : "";
   const git = await stageCommitAndPush({
     paths: ["content/gallery.json", "docs"],
-    forcePaths: referencedUploadPaths(build),
     message: `添加图库图片：${count} 张（${labels}${suffix}）`
   });
 

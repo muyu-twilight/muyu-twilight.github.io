@@ -1163,23 +1163,43 @@ export async function buildSite() {
       if (galleryThumb.startsWith("/uploads/")) uploadRefs.add(galleryThumb);
     }
 
+    const publishedUploadSources = [];
     for (const ref of uploadRefs) {
-      const source = path.join(CONTENT_DIR, ref.slice(1));
-      try {
-        const info = await stat(source);
-        if (!info.isFile()) {
-          warnings.push(`引用的图片不存在：${ref}`);
-          continue;
+      const relative = ref.slice(1);
+      const stagedSource = path.join(CONTENT_DIR, relative);
+      const publishedSource = path.join(DOCS_DIR, relative);
+      let source = "";
+      let fromStaging = false;
+      for (const [candidate, isStaging] of [
+        [stagedSource, true],
+        [publishedSource, false]
+      ]) {
+        try {
+          const info = await stat(candidate);
+          if (info.isFile()) {
+            source = candidate;
+            fromStaging = isStaging;
+            break;
+          }
+        } catch {
+          // 继续尝试下一个来源
         }
-        const target = path.join(staging, ref.slice(1));
-        await mkdir(path.dirname(target), { recursive: true });
-        await writeFile(target, await readFile(source));
-      } catch {
-        warnings.push(`引用的图片不存在：${ref}`);
       }
+      if (!source) {
+        warnings.push(`引用的图片不存在：${ref}`);
+        continue;
+      }
+      const target = path.join(staging, relative);
+      await mkdir(path.dirname(target), { recursive: true });
+      await writeFile(target, await readFile(source));
+      if (fromStaging) publishedUploadSources.push(stagedSource);
     }
 
     await replaceDocsDirectory(staging, backup);
+
+    for (const source of publishedUploadSources) {
+      await rm(source, { force: true }).catch(() => {});
+    }
 
     return {
       posts: posts.length,
