@@ -152,45 +152,59 @@
     openSelectionOrDefault();
   }
 
-  function initTermPostFolds() {
-    const container = document.querySelector("[data-term-folds]");
-    if (!container) return;
+  function initTermJump() {
+    const page = document.querySelector("[data-term-page]");
+    if (!page) return;
 
-    const years = Array.from(container.querySelectorAll(".archive-year"));
-    if (!years.length) return;
+    const folds = Array.from(page.querySelectorAll(".term-folds > .term-fold"));
+    if (!folds.length) return;
+    const items = Array.from(page.querySelectorAll(".term-jump-item"));
 
-    function monthsOf(yearEl) {
-      return Array.from(yearEl.querySelectorAll(".archive-year-body > .archive-month"));
-    }
-
-    function selectMonth(targetYear, targetMonth) {
-      for (const yearEl of years) {
-        const shouldOpenYear = yearEl === targetYear;
-        if (yearEl.open !== shouldOpenYear) yearEl.open = shouldOpenYear;
-        for (const monthEl of monthsOf(yearEl)) {
-          const shouldOpenMonth = shouldOpenYear && monthEl === targetMonth;
-          if (monthEl.open !== shouldOpenMonth) monthEl.open = shouldOpenMonth;
-        }
+    function syncActive(term) {
+      for (const item of items) {
+        const active = item.dataset.jumpTerm === term;
+        item.classList.toggle("is-active", active);
+        if (active) item.setAttribute("aria-current", "true");
+        else item.removeAttribute("aria-current");
       }
     }
 
-    for (const yearEl of years) {
-      yearEl.addEventListener("toggle", () => {
-        if (!yearEl.open) return;
-        const months = monthsOf(yearEl);
-        const targetMonth = months.find((monthEl) => monthEl.open) || months[0] || null;
-        if (targetMonth) selectMonth(yearEl, targetMonth);
-      });
+    function selectTerm(term, options = {}) {
+      const target = folds.find((fold) => fold.dataset.termFold === term);
+      if (!target) return false;
 
-      for (const monthEl of monthsOf(yearEl)) {
-        monthEl.addEventListener("toggle", () => {
-          if (!monthEl.open) return;
-          selectMonth(yearEl, monthEl);
+      for (const fold of folds) {
+        const shouldOpen = fold === target;
+        if (fold.open !== shouldOpen) fold.open = shouldOpen;
+      }
+
+      syncActive(term);
+      if (options.scroll) {
+        target.scrollIntoView({
+          behavior: reduceMotion.matches ? "auto" : "smooth",
+          block: "start"
         });
       }
+      return true;
     }
+
+    for (const fold of folds) {
+      fold.addEventListener("toggle", () => {
+        if (!fold.open) return;
+        selectTerm(fold.dataset.termFold || "");
+      });
+    }
+
+    for (const item of items) {
+      item.addEventListener("click", () => {
+        selectTerm(item.dataset.jumpTerm || "", { scroll: true });
+      });
+    }
+
+    const initial = folds.find((fold) => fold.open) || folds[0];
+    if (initial) syncActive(initial.dataset.termFold || "");
   }
 
   initArchivePage();
-  initTermPostFolds();
+  initTermJump();
 })();

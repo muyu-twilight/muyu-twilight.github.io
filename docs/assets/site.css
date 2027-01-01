@@ -948,6 +948,7 @@ img {
 
 .term-fold {
   margin: 0 0 1.6rem;
+  scroll-margin-top: 1rem;
 }
 
 .term-fold:last-child {
@@ -1004,6 +1005,28 @@ img {
 
 .term-fold-body .post-list {
   margin-bottom: 0;
+}
+
+.term-jump-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  padding: 0.15rem 0.1rem 0.2rem;
+}
+
+.term-jump-item {
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.42rem 0.5rem;
+}
+
+.term-jump-item > span:first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.term-jump-item .archive-jump-month-count {
+  flex: none;
 }
 
 .empty {

@@ -626,10 +626,7 @@ function renderGalleryPage(gallery, site) {
   });
 }
 
-function renderPostMonthFolds(posts, ctx) {
-  const groups = buildArchiveGroups(posts);
-  const selected = pickArchiveSelection(groups);
-
+function renderPostMonthFolds(groups, selected, ctx) {
   return groups.years
     .map((year) => {
       const yearOpen = Boolean(selected && selected.yearKey === year.key);
@@ -662,6 +659,23 @@ function renderPostMonthFolds(posts, ctx) {
     .join("\n    ");
 }
 
+function renderTermJump(taxonomy) {
+  const items = taxonomy.list
+    .map(
+      (item, index) =>
+        `<button type="button" class="archive-jump-month term-jump-item${index === 0 ? " is-active" : ""}" data-jump-term="${escapeHtml(item.name)}"${index === 0 ? ' aria-current="true"' : ""}><span>${escapeHtml(item.name)}</span><span class="archive-jump-month-count">${item.posts.length}</span></button>`
+    )
+    .join("\n        ");
+  return `<details class="archive-jump term-jump">
+    <summary class="archive-jump-summary"><span>拾光导航</span><span class="archive-caret" aria-hidden="true"></span></summary>
+    <div class="archive-jump-body">
+      <div class="term-jump-list">
+        ${items}
+      </div>
+    </div>
+  </details>`;
+}
+
 function renderTermListPage(taxonomy, site, ctx, options) {
   const { title, kicker, active, canonicalPath, emptyText } = options;
   const folds = taxonomy.list
@@ -684,22 +698,44 @@ function renderTermListPage(taxonomy, site, ctx, options) {
     <h1>${escapeHtml(title)}</h1>
     <p>共 ${taxonomy.list.length} 个${escapeHtml(title)}。</p>
   </header>
-  ${taxonomy.list.length ? `<div class="term-folds">${folds}</div>` : `<p class="empty">${escapeHtml(emptyText)}</p>`}
-</main>`;
+  ${
+    taxonomy.list.length
+      ? `<div class="archive-layout">
+    ${renderTermJump(taxonomy)}
+    <div class="term-folds archive-content" aria-label="${escapeHtml(title)}列表">
+      ${folds}
+    </div>
+  </div>`
+      : `<p class="empty">${escapeHtml(emptyText)}</p>`
+  }
+</main>${
+    taxonomy.list.length
+      ? `\n<script src="${ASSET_URLS.get("archive.js")}" defer></script>`
+      : ""
+  }`;
   return layout({ site, title, description: `${title}列表`, canonicalPath, active, body });
 }
 
 function renderTermPage(item, taxonomy, site, ctx, options) {
   const { kicker, active, backHref, backLabel } = options;
-  const body = `<main id="main" class="container">
+  const groups = buildArchiveGroups(item.posts);
+  const selected = pickArchiveSelection(groups);
+  const body = `<main id="main" class="container archive-container" data-archive-page>
   <header class="page-head">
     <p class="page-kicker">${escapeHtml(kicker)}</p>
     <h1>${escapeHtml(item.name)}</h1>
     <p>共 ${item.posts.length} 篇文章。</p>
   </header>
-  <div class="term-posts" data-term-folds>
-    ${renderPostMonthFolds(item.posts, ctx)}
-  </div>
+  ${
+    item.posts.length
+      ? `<div class="archive-layout">
+    ${renderArchiveJump(groups, selected)}
+    <div class="archive-content" aria-label="文章列表">
+      ${renderPostMonthFolds(groups, selected, ctx)}
+    </div>
+  </div>`
+      : '<p class="empty">这个分类下还没有文章。</p>'
+  }
   <p class="back-link"><a href="${backHref}">← ${escapeHtml(backLabel)}</a></p>
 </main>
 <script src="${ASSET_URLS.get("archive.js")}" defer></script>`;
